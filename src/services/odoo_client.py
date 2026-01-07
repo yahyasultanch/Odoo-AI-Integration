@@ -1,0 +1,90 @@
+"""
+Odoo API client wrapper for interacting with Odoo via XML-RPC
+"""
+import xmlrpc.client
+import os
+from typing import List, Dict, Any, Optional
+from dotenv import load_dotenv
+
+load_dotenv()
+
+class OdooClient:
+    def __init__(self):
+        self.url = os.getenv("ODOO_URL")
+        self.db = os.getenv("ODOO_DB")
+        self.username = os.getenv("ODOO_USERNAME")
+        self.password = os.getenv("ODOO_PASSWORD")
+        self.uid = None
+        self._authenticate()
+    
+    def _authenticate(self):
+        """Authenticate with Odoo"""
+        common = xmlrpc.client.ServerProxy(f'{self.url}/xmlrpc/2/common')
+        self.uid = common.authenticate(self.db, self.username, self.password, {})
+        if not self.uid:
+            raise Exception("Failed to authenticate with Odoo")
+    
+    def _get_models_proxy(self):
+        """Get models proxy for executing API calls"""
+        return xmlrpc.client.ServerProxy(f'{self.url}/xmlrpc/2/object')
+    
+    def search(self, model: str, domain: List, limit: Optional[int] = None) -> List[int]:
+        """Search for records"""
+        models = self._get_models_proxy()
+        kwargs = {}
+        if limit:
+            kwargs['limit'] = limit
+        return models.execute_kw(self.db, self.uid, self.password,
+                                model, 'search', [domain], kwargs)
+    
+    def read(self, model: str, ids: List[int], fields: List[str]) -> List[Dict]:
+        """Read record data"""
+        models = self._get_models_proxy()
+        return models.execute_kw(self.db, self.uid, self.password,
+                                model, 'read', [ids], {'fields': fields})
+    
+    def create(self, model: str, values: Dict) -> int:
+        """Create a new record"""
+        models = self._get_models_proxy()
+        return models.execute_kw(self.db, self.uid, self.password,
+                                model, 'create', [values])
+    
+    def write(self, model: str, ids: List[int], values: Dict) -> bool:
+        """Update existing records"""
+        models = self._get_models_proxy()
+        return models.execute_kw(self.db, self.uid, self.password,
+                                model, 'write', [ids, values])
+    
+    def search_read(self, model: str, domain: List, fields: List[str], 
+                    limit: Optional[int] = None) -> List[Dict]:
+        """Search and read in one call"""
+        models = self._get_models_proxy()
+        kwargs = {'fields': fields}
+        if limit:
+            kwargs['limit'] = limit
+        return models.execute_kw(self.db, self.uid, self.password,
+                                model, 'search_read', [domain], kwargs)
+    
+    def get_partner_by_email(self, email: str) -> Optional[Dict]:
+        """Find a partner (customer/supplier) by email"""
+        partners = self.search_read('res.partner', 
+                                    [['email', '=', email]], 
+                                    ['id', 'name', 'email'])
+        return partners[0] if partners else None
+    
+    def get_product_by_name(self, product_name: str) -> Optional[Dict]:
+        """Find a product by name (fuzzy match) - returns product.product variant"""
+        # First find product template
+        templates = self.search_read('product.template',
+                                    [['name', 'ilike', product_name]],
+                                    ['id', 'name', 'list_price'],
+                                    limit=1)
+        if not templates:
+            return None
+        
+        # Get product.product variant for this template
+        variants = self.search_read('product.product',
+                                   [['product_tmpl_id', '=', templates[0]['id']]],
+                                   ['id', 'name', 'list_price'],
+                                   limit=1)
+        return variants[0] if variants else None
