@@ -87,4 +87,47 @@ class OdooClient:
                                    [['product_tmpl_id', '=', templates[0]['id']]],
                                    ['id', 'name', 'list_price'],
                                    limit=1)
-        return variants[0] if variants else None
+        return variants[0] if variants else None    
+    def get_country_by_name(self, country_name: str) -> Optional[Dict]:
+        """Find a country by name"""
+        countries = self.search_read('res.country',
+                                     [['name', 'ilike', country_name]],
+                                     ['id', 'name', 'code'],
+                                     limit=1)
+        return countries[0] if countries else None
+    
+    def get_country_by_code(self, country_code: str) -> Optional[Dict]:
+        """Find a country by ISO code (e.g., 'BE', 'NL', 'FR')"""
+        countries = self.search_read('res.country',
+                                     [['code', '=', country_code.upper()]],
+                                     ['id', 'name', 'code'],
+                                     limit=1)
+        return countries[0] if countries else None
+    
+    def get_tax_for_country(self, country_id: int) -> Optional[int]:
+        """
+        Get appropriate sales tax based on country
+        Belgium (BE): 21% VAT
+        Other countries: 0% (export/intra-community)
+        """
+        # Get country code
+        country = self.read('res.country', [country_id], ['code'])[0]
+        
+        if country['code'] == 'BE':
+            # Belgium 21% VAT - search for standard VAT tax
+            taxes = self.search_read('account.tax',
+                                    [['amount', '=', 21], 
+                                     ['type_tax_use', '=', 'sale'],
+                                     ['active', '=', True]],
+                                    ['id', 'name', 'amount'],
+                                    limit=1)
+        else:
+            # Other countries - 0% tax (export)
+            taxes = self.search_read('account.tax',
+                                    [['amount', '=', 0], 
+                                     ['type_tax_use', '=', 'sale'],
+                                     ['active', '=', True]],
+                                    ['id', 'name', 'amount'],
+                                    limit=1)
+        
+        return taxes[0]['id'] if taxes else None

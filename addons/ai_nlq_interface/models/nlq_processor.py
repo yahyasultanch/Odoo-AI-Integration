@@ -149,10 +149,55 @@ Response:
     }
 }
 
+Query: "Create sales order for Marie Dubois from France with 3x Cabinet"
+Response:
+{
+    "query_type": "write",
+    "intent": "Create sales order",
+    "action": "create",
+    "model": "sale.order",
+    "values": {
+        "partner_name": "Marie Dubois",
+        "country": "France",
+        "order_lines": [
+            {"product_name": "Cabinet", "quantity": 3}
+        ]
+    }
+}
+
+Query: "Make customer named Tech Corp with email tech@example.com"
+Response:
+{
+    "query_type": "write",
+    "intent": "Create customer",
+    "action": "create",
+    "model": "res.partner",
+    "values": {
+        "name": "Tech Corp",
+        "email": "tech@example.com"
+    }
+}
+
+Query: "Create a contact named Sarah Markins with email sarah@gmail.com. She is from France."
+Response:
+{
+    "query_type": "write",
+    "intent": "Create contact from France",
+    "action": "create",
+    "model": "res.partner",
+    "values": {
+        "name": "Sarah Markins",
+        "email": "sarah@gmail.com",
+        "country": "France"
+    }
+}
+
 CRITICAL RULES FOR SALES ORDER CREATION:
 - Use "partner_name" NOT "partner_id" - this is the customer's name as text
 - Use "order_lines" (plural) NOT "order_line"
 - Inside order_lines, use "product_name" NOT "product_id" - this is the product name as text
+- Extract "country" if mentioned (e.g., "from Netherlands", "in France") - defaults to Belgium if not specified
+- Country affects tax: Belgium = 21% VAT, other countries = 0% (export)
 - ALWAYS extract customer name into "partner_name" 
 - ALWAYS extract products into "order_lines" array with "product_name", "quantity", and optionally "price"
 
@@ -240,14 +285,57 @@ Be precise with Odoo field names and operators. Use proper domain syntax."""
         # Find or create customer
         partner_name = values.get('partner_name')
         partner_email = values.get('partner_email')
+        partner_country = values.get('country')
         
-        _logger.info(f"Looking for customer: name='{partner_name}', email='{partner_email}'")
+        _logger.info(f"Looking for customer: name='{partner_name}', email='{partner_email}', country='{partner_country}'")
         
         partner = None
         if partner_email:
             partner = self.env['res.partner'].search([('email', '=', partner_email)], limit=1)
         if not partner and partner_name:
             partner = self.env['res.partner'].search([('name', 'ilike', partner_name)], limit=1)
+        
+        if not partner:
+            # Create new customer with country
+            country_name = partner_country or "Belgium"
+            country = self.env['res.country'].search([('name', 'ilike', country_name)], limit=1)
+            
+            if not country:
+                # Default to Belgium
+                country = self.env['res.country'].search([('code', '=', 'BE')], limit=1)
+            
+            partner_vals = {
+                'name': partner_name or 'Unknown Customer',
+            }
+            if partner_email:
+                partner_vals['email'] = partner_email
+            if country:
+                partner_vals['country_id'] = country.id
+            
+            partner = self.env['res.partner'].create(partner_vals)
+            _logger.info(f"Created new customer ID: {partner.id} with country: {country.name if country else 'None'}")
+        
+        # Determine tax based on customer's country
+        tax_id = None
+        if partner.country_id:
+            if partner.country_id.code == 'BE':
+                # Belgium 21% VAT
+                tax = self.env['account.tax'].search([
+                    ('amount', '=', 21),
+                    ('type_tax_use', '=', 'sale'),
+                    ('active', '=', True)
+                ], limit=1)
+            else:
+                # Other countries - 0% (export)
+                tax = self.env['account.tax'].search([
+                    ('amount', '=', 0),
+                    ('type_tax_use', '=', 'sale'),
+                    ('active', '=', True)
+                ], limit=1)
+            
+            if tax:
+                tax_id = tax.id
+                _logger.info(f"Using tax: {tax.name} ({tax.amount}%)")
         
         if not partner:
             raise UserError(_("Customer '%s' not found. Please create the customer first.") % (partner_name or partner_email))
@@ -283,11 +371,17 @@ Be precise with Odoo field names and operators. Use proper domain syntax."""
             if not product:
                 raise UserError(_("Product variant for '%s' not found.") % product_name)
             
-            order_lines.append((0, 0, {
+            line_vals = {
                 'product_id': product.id,
                 'product_uom_qty': quantity,
                 'price_unit': price if price else product.list_price,
-            }))
+            }
+            
+            # Add tax if available
+            if tax_id:
+                line_vals['tax_id'] = [(6, 0, [tax_id])]  # Odoo many2many format
+            
+            order_lines.append((0, 0, line_vals))
         
         if not order_lines:
             raise UserError(_("No valid products found for the order."))
@@ -306,7 +400,22 @@ Be precise with Odoo field names and operators. Use proper domain syntax."""
     
     def _create_partner(self, values):
         """Create a partner/customer"""
-        partner = self.env['res.partner'].create(values)
+        # Extract country if provided
+        country_name = values.get('country')
+        partner_vals = {
+            'name': values.get('name') or values.get('partner_name') or 'Unknown',
+        }
+        
+        if values.get('email'):
+            partner_vals['email'] = values['email']
+        
+        # Handle country
+        if country_name:
+            country = self.env['res.country'].search([('name', 'ilike', country_name)], limit=1)
+            if country:
+                partner_vals['country_id'] = country.id
+        
+        partner = self.env['res.partner'].create(partner_vals)
         return partner
     
     def _format_results(self, records, model, query_type):
@@ -336,6 +445,27 @@ Be precise with Odoo field names and operators. Use proper domain syntax."""
                     </ul>
                 </div>
                 """
+                
+                return text, html
+            
+            elif model == 'res.partner':
+                record = records
+                text = f"✅ Successfully created Contact: {record.name}\n"
+                if record.email:
+                    text += f"Email: {record.email}\n"
+                if record.country_id:
+                    text += f"Country: {record.country_id.name}\n"
+                
+                html = f"""
+                <div style="padding: 10px; background: #d4edda; border: 1px solid #c3e6cb; border-radius: 5px;">
+                    <h3 style="color: #155724;">✅ Contact Created Successfully</h3>
+                    <p><strong>Name:</strong> {record.name}</p>
+                """
+                if record.email:
+                    html += f"<p><strong>Email:</strong> {record.email}</p>"
+                if record.country_id:
+                    html += f"<p><strong>Country:</strong> {record.country_id.name}</p>"
+                html += "</div>"
                 
                 return text, html
         

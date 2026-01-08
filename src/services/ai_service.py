@@ -45,11 +45,17 @@ Return a JSON object with this exact structure:
 {
     "customer_email": "email@example.com",
     "customer_name": "Customer Name",
+    "country": "Country Name (Belgium, Netherlands, France, etc.)",
     "products": [
         {"name": "Product Name", "quantity": 2, "price": 100.00}
     ],
     "notes": "Any additional notes or special requests"
 }
+
+COUNTRY EXTRACTION RULES:
+- If country is mentioned or can be inferred (e.g., from email domain, address), extract it
+- If no country info is found, use "Belgium" as default
+- Common countries: Belgium, Netherlands, France, Germany, Luxembourg
 
 If information is missing, use null for that field. Be conservative and accurate."""
 

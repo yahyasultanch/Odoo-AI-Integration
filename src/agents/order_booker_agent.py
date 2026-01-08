@@ -59,18 +59,43 @@ class OrderBookerAgent:
             partner = self.odoo.get_partner_by_email(extracted_data["customer_email"])
             
             if not partner:
-                # Create new customer
+                # Create new customer with country
                 print("➕ Creating new customer...")
-                partner_id = self.odoo.create('res.partner', {
+                country_name = extracted_data.get("country", "Belgium")
+                country = self.odoo.get_country_by_name(country_name)
+                
+                if not country:
+                    # Default to Belgium if country not found
+                    country = self.odoo.get_country_by_code("BE")
+                
+                partner_values = {
                     'name': extracted_data.get("customer_name", "Unknown Customer"),
                     'email': extracted_data["customer_email"]
-                })
+                }
+                
+                if country:
+                    partner_values['country_id'] = country['id']
+                    print(f"✅ Setting country: {country['name']}")
+                
+                partner_id = self.odoo.create('res.partner', partner_values)
                 print(f"✅ Created customer ID: {partner_id}")
+                
+                # Get the created partner to read country
+                partner = self.odoo.read('res.partner', [partner_id], ['id', 'country_id'])[0]
             else:
                 partner_id = partner['id']
                 print(f"✅ Found existing customer ID: {partner_id}")
+                # Get full partner data including country
+                partner = self.odoo.read('res.partner', [partner_id], ['id', 'country_id'])[0]
             
-            # Step 4: Process products and create order lines
+            # Step 4: Process products and create order lines with taxes
+            # Determine tax based on customer's country
+            tax_id = None
+            if partner.get('country_id'):
+                country_id = partner['country_id'][0]
+                tax_id = self.odoo.get_tax_for_country(country_id)
+                print(f"\n💰 Tax ID for country: {tax_id}")
+            
             order_lines = []
             for product_data in extracted_data["products"]:
                 print(f"\n🔍 Looking up product: {product_data['name']}")
@@ -78,11 +103,17 @@ class OrderBookerAgent:
                 
                 if product:
                     print(f"✅ Found product ID: {product['id']}")
-                    order_lines.append((0, 0, {
+                    line_values = {
                         'product_id': product['id'],
                         'product_uom_qty': product_data.get('quantity', 1),
                         'price_unit': product_data.get('price', product['list_price'])
-                    }))
+                    }
+                    
+                    # Add tax if available
+                    if tax_id:
+                        line_values['tax_id'] = [(6, 0, [tax_id])]  # Odoo many2many format
+                    
+                    order_lines.append((0, 0, line_values))
                 else:
                     result["errors"].append(f"Product not found: {product_data['name']}")
                     print(f"⚠️ Product not found: {product_data['name']}")
