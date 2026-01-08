@@ -130,8 +130,8 @@ def test_order_booker():
     Please ship to our office address.
     
     Thanks,
-    John Smith
-    john.smith@techcorp.com
+    John Doe
+    john.doe@OurSpace.com
     """
     
     agent = OrderBookerAgent()

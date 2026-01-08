@@ -1,0 +1,174 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    
+    <!-- NLQ Processor Wizard Form View -->
+    <record id="view_nlq_processor_form" model="ir.ui.view">
+        <field name="name">ai.nlq.processor.form</field>
+        <field name="model">ai.nlq.processor</field>
+        <field name="arch" type="xml">
+            <form string="AI Assistant">
+                <sheet>
+                    <div class="oe_title">
+                        <h1>
+                            <field name="query_text" placeholder="Ask me anything... e.g., 'Show top 10 overdue invoices' or 'Create sales order for John Smith with 2x Cabinet at $140'" nolabel="1" class="o_field_text"/>
+                        </h1>
+                    </div>
+                    
+                    <group>
+                        <group string="Examples - Read Queries">
+                            <div style="color: #666; font-size: 12px; padding: 5px;">
+                                • Show top 10 overdue invoices<br/>
+                                • List all customers from New York<br/>
+                                • Find products with price above $100<br/>
+                                • Show pending sales orders<br/>
+                                • List deliveries scheduled for today
+                            </div>
+                        </group>
+                        <group string="Examples - Write Queries">
+                            <div style="color: #666; font-size: 12px; padding: 5px;">
+                                • Create sales order for John Smith with 5x Cabinet at $140<br/>
+                                • Make customer named Tech Corp with email tech@example.com<br/>
+                                • Create order for jane@email.com: 2x Desk and 3x Chair
+                            </div>
+                        </group>
+                    </group>
+                    
+                    <notebook invisible="not context.get('show_results')">
+                        <page string="Result" name="result">
+                            <group>
+                                <field name="result_html" nolabel="1" widget="html"/>
+                            </group>
+                        </page>
+                        <page string="Plain Text" name="plain_text">
+                            <field name="result_text" nolabel="1" readonly="1"/>
+                        </page>
+                    </notebook>
+                </sheet>
+                <footer>
+                    <button string="Process Query" name="action_process_query" type="object" class="btn-primary" invisible="context.get('show_results')"/>
+                    <button string="New Query" name="action_new_query" type="object" class="btn-primary" invisible="not context.get('show_results')"/>
+                    <button string="Cancel" class="btn-secondary" special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+    
+    <!-- NLQ Processor Wizard Action -->
+    <record id="action_nlq_processor_wizard" model="ir.actions.act_window">
+        <field name="name">AI Assistant</field>
+        <field name="res_model">ai.nlq.processor</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+        <field name="context">{}</field>
+    </record>
+    
+    <!-- Query History Tree View -->
+    <record id="view_nlq_query_tree" model="ir.ui.view">
+        <field name="name">ai.nlq.query.tree</field>
+        <field name="model">ai.nlq.query</field>
+        <field name="arch" type="xml">
+            <list string="Query History" decoration-success="success==True" decoration-danger="success==False">
+                <field name="create_date" string="Date"/>
+                <field name="user_id"/>
+                <field name="query_text" string="Query"/>
+                <field name="query_type"/>
+                <field name="intent"/>
+                <field name="state"/>
+                <field name="success" invisible="1"/>
+                <field name="execution_time" string="Time (s)"/>
+                <field name="model_name" optional="hide"/>
+            </list>
+        </field>
+    </record>
+    
+    <!-- Query History Form View -->
+    <record id="view_nlq_query_form" model="ir.ui.view">
+        <field name="name">ai.nlq.query.form</field>
+        <field name="model">ai.nlq.query</field>
+        <field name="arch" type="xml">
+            <form string="Query Details">
+                <header>
+                    <field name="state" widget="statusbar" statusbar_visible="draft,processing,done"/>
+                </header>
+                <sheet>
+                    <group>
+                        <group>
+                            <field name="query_text" readonly="1"/>
+                            <field name="query_type" readonly="1"/>
+                            <field name="intent" readonly="1"/>
+                            <field name="model_name" readonly="1"/>
+                        </group>
+                        <group>
+                            <field name="user_id" readonly="1"/>
+                            <field name="create_date" readonly="1"/>
+                            <field name="execution_time" readonly="1"/>
+                            <field name="success" readonly="1"/>
+                        </group>
+                    </group>
+                    
+                    <notebook>
+                        <page string="Result" name="result">
+                            <group>
+                                <field name="result_html" nolabel="1" widget="html" readonly="1"/>
+                            </group>
+                        </page>
+                        <page string="Plain Text Result" name="plain_result">
+                            <field name="result_text" nolabel="1" readonly="1"/>
+                        </page>
+                        <page string="Error" name="error" invisible="not error_message">
+                            <field name="error_message" nolabel="1" readonly="1"/>
+                        </page>
+                        <page string="AI Response (Debug)" name="debug" groups="base.group_no_one">
+                            <field name="raw_ai_response" nolabel="1" readonly="1"/>
+                        </page>
+                    </notebook>
+                </sheet>
+            </form>
+        </field>
+    </record>
+    
+    <!-- Query History Search View -->
+    <record id="view_nlq_query_search" model="ir.ui.view">
+        <field name="name">ai.nlq.query.search</field>
+        <field name="model">ai.nlq.query</field>
+        <field name="arch" type="xml">
+            <search string="Search Queries">
+                <field name="query_text" string="Query" filter_domain="[('query_text','ilike',self)]"/>
+                <field name="user_id"/>
+                <field name="model_name"/>
+                <separator/>
+                <filter string="Successful" name="successful" domain="[('success','=',True)]"/>
+                <filter string="Failed" name="failed" domain="[('success','=',False)]"/>
+                <separator/>
+                <filter string="Read Queries" name="read_queries" domain="[('query_type','=','read')]"/>
+                <filter string="Write Queries" name="write_queries" domain="[('query_type','=','write')]"/>
+                <separator/>
+                <filter string="Today" name="today" domain="[('create_date','&gt;=',datetime.datetime.combine(context_today(),datetime.time(0,0,0)))]"/>
+                <filter string="Last 7 Days" name="week" domain="[('create_date','&gt;=', (context_today()-datetime.timedelta(days=7)).strftime('%Y-%m-%d'))]"/>
+                <group expand="0" string="Group By">
+                    <filter string="User" name="group_user" context="{'group_by':'user_id'}"/>
+                    <filter string="Type" name="group_type" context="{'group_by':'query_type'}"/>
+                    <filter string="Model" name="group_model" context="{'group_by':'model_name'}"/>
+                    <filter string="Date" name="group_date" context="{'group_by':'create_date'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+    
+    <!-- Query History Action -->
+    <record id="action_nlq_query_history" model="ir.actions.act_window">
+        <field name="name">Query History</field>
+        <field name="res_model">ai.nlq.query</field>
+        <field name="view_mode">tree,form</field>
+        <field name="context">{'search_default_today': 1}</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">
+                No queries yet
+            </p>
+            <p>
+                Your AI query history will appear here.
+            </p>
+        </field>
+    </record>
+    
+</odoo>

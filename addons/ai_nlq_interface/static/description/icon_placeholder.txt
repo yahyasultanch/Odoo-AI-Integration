@@ -1,0 +1,4 @@
+# Icon placeholder - Replace with actual PNG icon
+# For now, Odoo will use default icon
+# Recommended size: 128x128 pixels
+# File: icon.png

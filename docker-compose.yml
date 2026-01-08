@@ -8,11 +8,17 @@ services:
       - db
     ports:
       - "8069:8069"
+    command: -- --addons-path=/mnt/extra-addons,/usr/lib/python3/dist-packages/odoo/addons
     environment:
       - HOST=db
       - PORT=5432
       - USER=odoo
       - PASSWORD=odoo
+      # Azure OpenAI Configuration (update with your credentials)
+      - AZURE_OPENAI_KEY=${AZURE_OPENAI_KEY}
+      - AZURE_OPENAI_ENDPOINT=${AZURE_OPENAI_ENDPOINT}
+      - AZURE_OPENAI_API_VERSION=${AZURE_OPENAI_API_VERSION}
+      - AZURE_OPENAI_DEPLOYMENT=${AZURE_OPENAI_DEPLOYMENT}
     volumes:
       - odoo-web-data:/var/lib/odoo
       - ./config:/etc/odoo

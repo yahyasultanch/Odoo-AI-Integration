@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- AI Assistant Menu -->
+    <menuitem
+        id="menu_ai_assistant_root"
+        name="AI Assistant"
+        sequence="5"
+        web_icon="ai_nlq_interface,static/description/icon.png"
+        groups="base.group_system"/>
+    
+    <!-- NLQ Interface Menu -->
+    <menuitem
+        id="menu_nlq_interface"
+        name="Ask AI"
+        parent="menu_ai_assistant_root"
+        action="action_nlq_processor_wizard"
+        sequence="10"/>
+    
+    <!-- Query History Menu -->
+    <menuitem
+        id="menu_nlq_query_history"
+        name="Query History"
+        parent="menu_ai_assistant_root"
+        action="action_nlq_query_history"
+        sequence="20"/>
+</odoo>

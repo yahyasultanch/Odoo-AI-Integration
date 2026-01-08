@@ -1,0 +1,458 @@
+# -*- coding: utf-8 -*-
+from odoo import models, fields, api, _
+from odoo.exceptions import UserError, ValidationError
+import json
+import os
+import time
+import logging
+
+_logger = logging.getLogger(__name__)
+
+try:
+    from openai import AzureOpenAI
+    OPENAI_AVAILABLE = True
+except ImportError:
+    _logger.warning("OpenAI library not available. Install with: pip install openai")
+    OPENAI_AVAILABLE = False
+
+
+class NLQProcessor(models.TransientModel):
+    """Transient model for processing Natural Language Queries"""
+    _name = 'ai.nlq.processor'
+    _description = 'AI NLQ Processor'
+    
+    query_text = fields.Text(
+        string='Your Query',
+        required=True,
+        placeholder='e.g., "Show top 10 overdue invoices" or "Create sales order for John Smith with 2x Cabinet at $140"'
+    )
+    
+    result_text = fields.Text(
+        string='Result',
+        readonly=True
+    )
+    
+    result_html = fields.Html(
+        string='Formatted Result',
+        readonly=True
+    )
+    
+    def _get_ai_client(self):
+        """Initialize Azure OpenAI client"""
+        if not OPENAI_AVAILABLE:
+            raise UserError(_("OpenAI library is not installed. Please install it first."))
+        
+        # Get Azure OpenAI credentials from environment or system parameters
+        api_key = os.getenv("AZURE_OPENAI_KEY") or self.env['ir.config_parameter'].sudo().get_param('azure_openai.api_key')
+        api_version = os.getenv("AZURE_OPENAI_API_VERSION") or self.env['ir.config_parameter'].sudo().get_param('azure_openai.api_version')
+        endpoint = os.getenv("AZURE_OPENAI_ENDPOINT") or self.env['ir.config_parameter'].sudo().get_param('azure_openai.endpoint')
+        deployment = os.getenv("AZURE_OPENAI_DEPLOYMENT") or self.env['ir.config_parameter'].sudo().get_param('azure_openai.deployment')
+        
+        if not all([api_key, api_version, endpoint, deployment]):
+            raise UserError(_("Azure OpenAI credentials are not configured. Please set them in system parameters or environment variables."))
+        
+        client = AzureOpenAI(
+            api_key=api_key,
+            api_version=api_version,
+            azure_endpoint=endpoint
+        )
+        
+        return client, deployment
+    
+    def _analyze_query(self, query_text):
+        """
+        Use AI to analyze the query and determine intent and parameters
+        
+        Returns:
+            {
+                "query_type": "read" or "write",
+                "intent": "description of what user wants",
+                "action": "search", "create", "update", etc.,
+                "model": "sale.order", "account.move", etc.,
+                "domain": [...] for search operations,
+                "values": {...} for create operations,
+                "limit": 10,
+                "fields": ["name", "amount_total", ...]
+            }
+        """
+        client, deployment = self._get_ai_client()
+        
+        system_prompt = """You are an Odoo ERP assistant. Analyze user queries and convert them to Odoo operations.
+CRITICAL: Return ONLY valid JSON. No explanations, no comments, no markdown - just pure JSON.
+
+AVAILABLE MODELS:
+- sale.order: Sales Orders (fields: name, partner_id, amount_total, state, date_order, order_line)
+- account.move: Invoices (fields: name, partner_id, amount_total, state, invoice_date, payment_state)
+- res.partner: Customers/Contacts (fields: name, email, phone, company_type)
+- product.product: Products (fields: name, list_price, qty_available)
+- stock.picking: Deliveries (fields: name, partner_id, state, scheduled_date)
+
+QUERY TYPES:
+1. READ: Show/List/Find/Get data (use search_read)
+2. WRITE: Create/Make/Add records (use create)
+
+Return JSON with this structure:
+{
+    "query_type": "read" or "write",
+    "intent": "brief description",
+    "action": "search_read" or "create",
+    "model": "odoo.model.name",
+    "domain": [[field, operator, value]] for searches,
+    "values": {field: value} for creates,
+    "fields": ["field1", "field2"] for searches,
+    "limit": number,
+    "order": "field desc"
+}
+
+EXAMPLES:
+
+Query: "Show top 10 overdue invoices"
+Response:
+{
+    "query_type": "read",
+    "intent": "Show overdue invoices",
+    "action": "search_read",
+    "model": "account.move",
+    "domain": [["move_type", "=", "out_invoice"], ["payment_state", "in", ["not_paid", "partial"]], ["state", "=", "posted"]],
+    "fields": ["name", "partner_id", "amount_total", "invoice_date", "payment_state"],
+    "limit": 10,
+    "order": "invoice_date asc"
+}
+
+Query: "Create sales order for John Smith with 5x Cabinet at $140"
+Response:
+{
+    "query_type": "write",
+    "intent": "Create sales order for John Smith",
+    "action": "create",
+    "model": "sale.order",
+    "values": {
+        "partner_name": "John Smith",
+        "order_lines": [
+            {"product_name": "Cabinet", "quantity": 5, "price": 140.0}
+        ]
+    }
+}
+
+Query: "Create sales order for John Smith of 5x Acoustic Bloc Screens"
+Response:
+{
+    "query_type": "write",
+    "intent": "Create sales order",
+    "action": "create",
+    "model": "sale.order",
+    "values": {
+        "partner_name": "John Smith",
+        "order_lines": [
+            {"product_name": "Acoustic Bloc Screens", "quantity": 5}
+        ]
+    }
+}
+
+CRITICAL RULES FOR SALES ORDER CREATION:
+- Use "partner_name" NOT "partner_id" - this is the customer's name as text
+- Use "order_lines" (plural) NOT "order_line"
+- Inside order_lines, use "product_name" NOT "product_id" - this is the product name as text
+- ALWAYS extract customer name into "partner_name" 
+- ALWAYS extract products into "order_lines" array with "product_name", "quantity", and optionally "price"
+
+Be precise with Odoo field names and operators. Use proper domain syntax."""
+
+        messages = [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": f"Analyze this query: {query_text}"}
+        ]
+        
+        response = client.chat.completions.create(
+            model=deployment,
+            messages=messages,
+            temperature=0.3,
+            max_tokens=1000,
+            response_format={"type": "json_object"}
+        )
+        
+        result = response.choices[0].message.content.strip()
+        
+        # Log the raw AI response for debugging
+        _logger.info("="*60)
+        _logger.info("AI RAW RESPONSE:")
+        _logger.info(result)
+        _logger.info("="*60)
+        
+        # Parse JSON from response - with better cleaning
+        if result.startswith("```json"):
+            result = result[7:]
+        if result.startswith("```"):
+            result = result[3:]
+        if result.endswith("```"):
+            result = result[:-3]
+        
+        # Remove any trailing commas before closing braces/brackets
+        result = result.strip()
+        
+        try:
+            parsed = json.loads(result)
+            _logger.info("PARSED JSON:")
+            _logger.info(json.dumps(parsed, indent=2))
+            return parsed
+        except json.JSONDecodeError as e:
+            raise ValueError(f"AI returned invalid JSON: {str(e)}. Response was: {result[:200]}")
+    
+    def _execute_read_query(self, analysis):
+        """Execute a read/search query"""
+        model = analysis.get('model')
+        domain = analysis.get('domain', [])
+        fields = analysis.get('fields', [])
+        limit = analysis.get('limit', 20)
+        order = analysis.get('order', 'id desc')
+        
+        # Execute search_read
+        records = self.env[model].search_read(
+            domain=domain,
+            fields=fields,
+            limit=limit,
+            order=order
+        )
+        
+        return records
+    
+    def _execute_write_query(self, analysis):
+        """Execute a write/create query"""
+        model = analysis.get('model')
+        values = analysis.get('values', {})
+        
+        if model == 'sale.order':
+            return self._create_sale_order(values)
+        elif model == 'account.move':
+            return self._create_invoice(values)
+        elif model == 'res.partner':
+            return self._create_partner(values)
+        else:
+            raise UserError(_("Creating records for model %s is not yet supported.") % model)
+    
+    def _create_sale_order(self, values):
+        """Create a sales order from natural language values"""
+        _logger.info("="*60)
+        _logger.info("CREATE SALES ORDER - VALUES RECEIVED:")
+        _logger.info(json.dumps(values, indent=2))
+        _logger.info("="*60)
+        
+        # Find or create customer
+        partner_name = values.get('partner_name')
+        partner_email = values.get('partner_email')
+        
+        _logger.info(f"Looking for customer: name='{partner_name}', email='{partner_email}'")
+        
+        partner = None
+        if partner_email:
+            partner = self.env['res.partner'].search([('email', '=', partner_email)], limit=1)
+        if not partner and partner_name:
+            partner = self.env['res.partner'].search([('name', 'ilike', partner_name)], limit=1)
+        
+        if not partner:
+            raise UserError(_("Customer '%s' not found. Please create the customer first.") % (partner_name or partner_email))
+        
+        # Process order lines
+        order_lines = []
+        line_data_list = values.get('order_lines', [])
+        
+        if not line_data_list:
+            raise UserError(_("No order lines provided. Please specify products and quantities."))
+        
+        for line_data in line_data_list:
+            product_name = line_data.get('product_name')
+            quantity = line_data.get('quantity', 1)
+            price = line_data.get('price')
+            
+            if not product_name:
+                continue
+                
+            # Find product - first search template, then get variant (same as Order Booker Agent)
+            product_template = self.env['product.template'].search([
+                ('name', 'ilike', product_name)
+            ], limit=1)
+            
+            if not product_template:
+                raise UserError(_("Product '%s' not found in Odoo. Available products can be viewed in Products menu.") % product_name)
+            
+            # Get product.product variant for this template
+            product = self.env['product.product'].search([
+                ('product_tmpl_id', '=', product_template.id)
+            ], limit=1)
+            
+            if not product:
+                raise UserError(_("Product variant for '%s' not found.") % product_name)
+            
+            order_lines.append((0, 0, {
+                'product_id': product.id,
+                'product_uom_qty': quantity,
+                'price_unit': price if price else product.list_price,
+            }))
+        
+        if not order_lines:
+            raise UserError(_("No valid products found for the order."))
+        
+        # Create sales order
+        order = self.env['sale.order'].create({
+            'partner_id': partner.id,
+            'order_line': order_lines,
+        })
+        
+        return order
+    
+    def _create_invoice(self, values):
+        """Create an invoice from natural language values"""
+        raise UserError(_("Invoice creation is not yet implemented. Coming soon!"))
+    
+    def _create_partner(self, values):
+        """Create a partner/customer"""
+        partner = self.env['res.partner'].create(values)
+        return partner
+    
+    def _format_results(self, records, model, query_type):
+        """Format results for display"""
+        if query_type == 'write':
+            # For write operations, show confirmation
+            if model == 'sale.order':
+                record = records
+                text = f"✅ Successfully created Sales Order {record.name}\n"
+                text += f"Customer: {record.partner_id.name}\n"
+                text += f"Total: {record.currency_id.symbol}{record.amount_total:,.2f}\n"
+                text += f"Status: {record.state}\n"
+                
+                html = f"""
+                <div style="padding: 10px; background: #d4edda; border: 1px solid #c3e6cb; border-radius: 5px;">
+                    <h3 style="color: #155724;">✅ Sales Order Created Successfully</h3>
+                    <p><strong>Order:</strong> {record.name}</p>
+                    <p><strong>Customer:</strong> {record.partner_id.name}</p>
+                    <p><strong>Total:</strong> {record.currency_id.symbol}{record.amount_total:,.2f}</p>
+                    <p><strong>Status:</strong> {record.state}</p>
+                    <p><strong>Lines:</strong></p>
+                    <ul>
+                """
+                for line in record.order_line:
+                    html += f"<li>{line.product_id.name} - Qty: {line.product_uom_qty} - Price: {record.currency_id.symbol}{line.price_unit}</li>"
+                html += """
+                    </ul>
+                </div>
+                """
+                
+                return text, html
+        
+        # For read operations, format table
+        if not records:
+            return "No records found.", "<p>No records found.</p>"
+        
+        text = f"Found {len(records)} records:\n\n"
+        html = f"<h3>Found {len(records)} records</h3><table class='table table-striped'><thead><tr>"
+        
+        # Headers
+        if records:
+            for field in records[0].keys():
+                if field != 'id':
+                    html += f"<th>{field.replace('_', ' ').title()}</th>"
+        html += "</tr></thead><tbody>"
+        
+        # Rows
+        for idx, record in enumerate(records, 1):
+            html += "<tr>"
+            text += f"{idx}. "
+            for field, value in record.items():
+                if field != 'id':
+                    # Format many2one fields
+                    if isinstance(value, list) and len(value) == 2:
+                        value = value[1]
+                    elif isinstance(value, bool):
+                        value = '✓' if value else '✗'
+                    
+                    text += f"{field}: {value}, "
+                    html += f"<td>{value}</td>"
+            text += "\n"
+            html += "</tr>"
+        
+        html += "</tbody></table>"
+        
+        return text.strip(), html
+    
+    def action_process_query(self):
+        """Main action to process the natural language query"""
+        self.ensure_one()
+        
+        if not self.query_text:
+            raise UserError(_("Please enter a query."))
+        
+        # Create query history record
+        query_record = self.env['ai.nlq.query'].create_query(self.query_text)
+        query_record.mark_processing()
+        
+        start_time = time.time()
+        
+        try:
+            # Step 1: Analyze query with AI
+            _logger.info(f"Analyzing query: {self.query_text}")
+            analysis = self._analyze_query(self.query_text)
+            _logger.info(f"Analysis result: {analysis}")
+            
+            query_record.write({
+                'query_type': analysis.get('query_type'),
+                'intent': analysis.get('intent'),
+                'model_name': analysis.get('model'),
+                'raw_ai_response': json.dumps(analysis, indent=2)
+            })
+            
+            # Step 2: Execute query
+            if analysis.get('query_type') == 'read':
+                results = self._execute_read_query(analysis)
+                record_ids = ','.join([str(r['id']) for r in results]) if results else ''
+            else:  # write
+                results = self._execute_write_query(analysis)
+                record_ids = str(results.id)
+            
+            # Step 3: Format results
+            result_text, result_html = self._format_results(results, analysis.get('model'), analysis.get('query_type'))
+            
+            execution_time = time.time() - start_time
+            
+            # Update query record
+            query_record.mark_success(
+                result_text=result_text,
+                result_html=result_html,
+                record_ids=record_ids,
+                execution_time=execution_time
+            )
+            
+            # Update wizard with results
+            self.write({
+                'result_text': result_text,
+                'result_html': result_html
+            })
+            
+            # Return action to show results
+            return {
+                'type': 'ir.actions.act_window',
+                'res_model': 'ai.nlq.processor',
+                'res_id': self.id,
+                'view_mode': 'form',
+                'target': 'new',
+                'context': {'show_results': True}
+            }
+            
+        except Exception as e:
+            execution_time = time.time() - start_time
+            error_msg = str(e)
+            _logger.error(f"Query processing failed: {error_msg}")
+            
+            query_record.mark_failed(error_msg)
+            query_record.write({'execution_time': execution_time})
+            
+            raise UserError(_("Failed to process query: %s") % error_msg)
+    
+    def action_new_query(self):
+        """Action to start a new query"""
+        return {
+            'type': 'ir.actions.act_window',
+            'res_model': 'ai.nlq.processor',
+            'view_mode': 'form',
+            'target': 'new',
+            'context': {'default_query_text': '', 'default_result_text': '', 'default_result_html': ''}
+        }
