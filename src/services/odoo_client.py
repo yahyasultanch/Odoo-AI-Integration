@@ -24,6 +24,11 @@ class OdooClient:
         if not self.uid:
             raise Exception("Failed to authenticate with Odoo")
     
+    def get_user_company_id(self) -> int:
+        """Get the current user's company ID"""
+        users = self.read('res.users', [self.uid], ['company_id'])
+        return users[0]['company_id'][0] if users and users[0].get('company_id') else None
+    
     def _get_models_proxy(self):
         """Get models proxy for executing API calls"""
         return xmlrpc.client.ServerProxy(f'{self.url}/xmlrpc/2/object')
@@ -113,20 +118,29 @@ class OdooClient:
         # Get country code
         country = self.read('res.country', [country_id], ['code'])[0]
         
+        # Get user's company to filter taxes
+        company_id = self.get_user_company_id()
+        
         if country['code'] == 'BE':
             # Belgium 21% VAT - search for standard VAT tax
-            taxes = self.search_read('account.tax',
-                                    [['amount', '=', 21], 
-                                     ['type_tax_use', '=', 'sale'],
-                                     ['active', '=', True]],
+            domain = [['amount', '=', 21], 
+                     ['type_tax_use', '=', 'sale'],
+                     ['active', '=', True]]
+            if company_id:
+                domain.append(['company_id', '=', company_id])
+            
+            taxes = self.search_read('account.tax', domain,
                                     ['id', 'name', 'amount'],
                                     limit=1)
         else:
             # Other countries - 0% tax (export)
-            taxes = self.search_read('account.tax',
-                                    [['amount', '=', 0], 
-                                     ['type_tax_use', '=', 'sale'],
-                                     ['active', '=', True]],
+            domain = [['amount', '=', 0], 
+                     ['type_tax_use', '=', 'sale'],
+                     ['active', '=', True]]
+            if company_id:
+                domain.append(['company_id', '=', company_id])
+            
+            taxes = self.search_read('account.tax', domain,
                                     ['id', 'name', 'amount'],
                                     limit=1)
         

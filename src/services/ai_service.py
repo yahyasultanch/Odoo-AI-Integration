@@ -33,31 +33,40 @@ class AIService:
     def extract_order_from_email(self, email_content: str) -> Dict[str, Any]:
         """
         Extract order details from customer email using AI
-        Returns: {
-            "customer_email": str,
-            "customer_name": str,
-            "products": [{"name": str, "quantity": int, "price": float}],
-            "notes": str
-        }
+        Returns comprehensive contact and order information
         """
-        system_prompt = """You are an order processing assistant. Extract order details from customer emails.
+        system_prompt = """You are an order processing assistant. Extract order details and contact information from customer emails.
 Return a JSON object with this exact structure:
 {
+    "customer_name": "Full Name",
     "customer_email": "email@example.com",
-    "customer_name": "Customer Name",
-    "country": "Country Name (Belgium, Netherlands, France, etc.)",
+    "company": "Company Name (if mentioned)",
+    "phone": "Phone number",
+    "mobile": "Mobile number",
+    "street": "Street address",
+    "city": "City",
+    "zip": "Postal code",
+    "country": "Country name",
+    "state": "State/Province",
+    "job_position": "Job title/position",
+    "website": "Website URL",
+    "vat": "VAT/Tax ID",
     "products": [
         {"name": "Product Name", "quantity": 2, "price": 100.00}
     ],
     "notes": "Any additional notes or special requests"
 }
 
-COUNTRY EXTRACTION RULES:
-- If country is mentioned or can be inferred (e.g., from email domain, address), extract it
-- If no country info is found, use "Belgium" as default
-- Common countries: Belgium, Netherlands, France, Germany, Luxembourg
-
-If information is missing, use null for that field. Be conservative and accurate."""
+EXTRACTION RULES:
+- Look for contact details in email signature, body, and headers
+- Extract all available fields - set to null if not found
+- For country: Belgium is default if not specified
+- Phone/Mobile: extract any phone numbers found
+- Company: look for company names in signature or from field
+- Address: extract complete address if present
+- Job title: look in signature (e.g., "CEO", "Manager", "Director")
+- VAT: look for VAT numbers, tax IDs, or company registration numbers
+- Be thorough but accurate - only extract what's clearly stated"""
 
         messages = [
             {"role": "system", "content": system_prompt},

@@ -59,26 +59,67 @@ class OrderBookerAgent:
             partner = self.odoo.get_partner_by_email(extracted_data["customer_email"])
             
             if not partner:
-                # Create new customer with country
-                print("➕ Creating new customer...")
-                country_name = extracted_data.get("country", "Belgium")
-                country = self.odoo.get_country_by_name(country_name)
+                # Create new customer with comprehensive contact details
+                print("➕ Creating new customer with full details...")
                 
-                if not country:
-                    # Default to Belgium if country not found
-                    country = self.odoo.get_country_by_code("BE")
-                
+                # Build comprehensive partner values
                 partner_values = {
                     'name': extracted_data.get("customer_name", "Unknown Customer"),
                     'email': extracted_data["customer_email"]
                 }
                 
+                # Add optional fields if present
+                if extracted_data.get("company"):
+                    partner_values['company_name'] = extracted_data['company']
+                
+                if extracted_data.get("phone"):
+                    partner_values['phone'] = extracted_data['phone']
+                
+                if extracted_data.get("mobile"):
+                    partner_values['mobile'] = extracted_data['mobile']
+                
+                if extracted_data.get("street"):
+                    partner_values['street'] = extracted_data['street']
+                
+                if extracted_data.get("city"):
+                    partner_values['city'] = extracted_data['city']
+                
+                if extracted_data.get("zip"):
+                    partner_values['zip'] = extracted_data['zip']
+                
+                if extracted_data.get("website"):
+                    partner_values['website'] = extracted_data['website']
+                
+                if extracted_data.get("job_position"):
+                    partner_values['function'] = extracted_data['job_position']
+                
+                if extracted_data.get("vat"):
+                    partner_values['vat'] = extracted_data['vat']
+                
+                # Handle country
+                country_name = extracted_data.get("country", "Belgium")
+                country = self.odoo.get_country_by_name(country_name)
+                
+                if not country:
+                    country = self.odoo.get_country_by_code("BE")
+                
                 if country:
                     partner_values['country_id'] = country['id']
                     print(f"✅ Setting country: {country['name']}")
                 
+                # Handle state if provided
+                if extracted_data.get("state") and country:
+                    # Try to find state/province
+                    states = self.odoo.search_read('res.country.state',
+                                                   [['country_id', '=', country['id']],
+                                                    ['name', 'ilike', extracted_data['state']]],
+                                                   ['id', 'name'],
+                                                   limit=1)
+                    if states:
+                        partner_values['state_id'] = states[0]['id']
+                
                 partner_id = self.odoo.create('res.partner', partner_values)
-                print(f"✅ Created customer ID: {partner_id}")
+                print(f"✅ Created customer ID: {partner_id} with comprehensive details")
                 
                 # Get the created partner to read country
                 partner = self.odoo.read('res.partner', [partner_id], ['id', 'country_id'])[0]
@@ -103,10 +144,13 @@ class OrderBookerAgent:
                 
                 if product:
                     print(f"✅ Found product ID: {product['id']}")
+                    print(f"💰 Using Odoo list price: {product['list_price']}€")
+                    
+                    # Always use Odoo's configured pricing
                     line_values = {
                         'product_id': product['id'],
                         'product_uom_qty': product_data.get('quantity', 1),
-                        'price_unit': product_data.get('price', product['list_price'])
+                        'price_unit': product['list_price']
                     }
                     
                     # Add tax if available
@@ -127,8 +171,11 @@ class OrderBookerAgent:
             order_values = {
                 'partner_id': partner_id,
                 'order_line': order_lines,
-                'note': extracted_data.get('notes', '')
             }
+            
+            # Add notes only if present
+            if extracted_data.get('notes'):
+                order_values['note'] = extracted_data['notes']
             
             order_id = self.odoo.create('sale.order', order_values)
             
@@ -151,18 +198,40 @@ def test_order_booker():
     """Test the order booker with a sample email"""
     
     sample_email = """
-    Hi there,
+    Subject: New Order Request
+    From: marie.laurent@techinnov.fr
     
-    I'd like to place an order for the following items:
+    Hello,
     
-    - 2x Acoustic Bloc Screens at $295 each
-    - 3x Cabinet with Doors at $140 each
+    I would like to place an order for our new office in Lyon:
     
-    Please ship to our office address.
+    - 5x Acoustic Bloc Screens at $295 each
+    - 10x Cabinet with Doors at $140 each
+    - 3x Four Person Desk
     
-    Thanks,
-    John Doe
-    john.doe@OurSpace.com
+    Please confirm availability and delivery timeline to our Lyon office.
+    We need this by end of month for our new department setup.
+    
+    Best regards,
+    
+    ---
+    Marie Laurent
+    Chief Operations Officer
+    Tech Innovation Solutions France
+    
+    📧 marie.laurent@techinnov.fr
+    📱 +33 6 12 34 56 78
+    ☎️ +33 4 78 90 12 34
+    🌐 www.techinnov.fr
+    
+    📍 125 Avenue Jean Jaurès
+       69007 Lyon, Auvergne-Rhône-Alpes
+       France
+    
+    VAT: FR23334175221
+    ---
+    
+    This email and any attachments are confidential.
     """
     
     agent = OrderBookerAgent()

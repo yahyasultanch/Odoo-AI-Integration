@@ -192,6 +192,27 @@ Response:
     }
 }
 
+Query: "Make contact Pierre Dubois, CEO of Tech Solutions France, email pierre@techsol.fr, phone +33123456789, address 45 Rue de Paris, Lyon 69001, France, VAT FR12345678"
+Response:
+{
+    "query_type": "write",
+    "intent": "Create comprehensive contact",
+    "action": "create",
+    "model": "res.partner",
+    "values": {
+        "name": "Pierre Dubois",
+        "email": "pierre@techsol.fr",
+        "company": "Tech Solutions France",
+        "job_position": "CEO",
+        "phone": "+33123456789",
+        "street": "45 Rue de Paris",
+        "city": "Lyon",
+        "zip": "69001",
+        "country": "France",
+        "vat": "FR12345678"
+    }
+}
+
 CRITICAL RULES FOR SALES ORDER CREATION:
 - Use "partner_name" NOT "partner_id" - this is the customer's name as text
 - Use "order_lines" (plural) NOT "order_line"
@@ -318,19 +339,24 @@ Be precise with Odoo field names and operators. Use proper domain syntax."""
         # Determine tax based on customer's country
         tax_id = None
         if partner.country_id:
+            # Get current user's company
+            company_id = self.env.user.company_id.id
+            
             if partner.country_id.code == 'BE':
                 # Belgium 21% VAT
                 tax = self.env['account.tax'].search([
                     ('amount', '=', 21),
                     ('type_tax_use', '=', 'sale'),
-                    ('active', '=', True)
+                    ('active', '=', True),
+                    ('company_id', '=', company_id)
                 ], limit=1)
             else:
                 # Other countries - 0% (export)
                 tax = self.env['account.tax'].search([
                     ('amount', '=', 0),
                     ('type_tax_use', '=', 'sale'),
-                    ('active', '=', True)
+                    ('active', '=', True),
+                    ('company_id', '=', company_id)
                 ], limit=1)
             
             if tax:
@@ -371,10 +397,11 @@ Be precise with Odoo field names and operators. Use proper domain syntax."""
             if not product:
                 raise UserError(_("Product variant for '%s' not found.") % product_name)
             
+            # Always use Odoo's configured pricing
             line_vals = {
                 'product_id': product.id,
                 'product_uom_qty': quantity,
-                'price_unit': price if price else product.list_price,
+                'price_unit': product.list_price,
             }
             
             # Add tax if available
@@ -399,21 +426,57 @@ Be precise with Odoo field names and operators. Use proper domain syntax."""
         raise UserError(_("Invoice creation is not yet implemented. Coming soon!"))
     
     def _create_partner(self, values):
-        """Create a partner/customer"""
-        # Extract country if provided
-        country_name = values.get('country')
+        """Create a partner/customer with comprehensive contact details"""
         partner_vals = {
             'name': values.get('name') or values.get('partner_name') or 'Unknown',
         }
         
+        # Add all optional contact fields
         if values.get('email'):
             partner_vals['email'] = values['email']
         
+        if values.get('company'):
+            partner_vals['company_name'] = values['company']
+        
+        if values.get('phone'):
+            partner_vals['phone'] = values['phone']
+        
+        if values.get('mobile'):
+            partner_vals['mobile'] = values['mobile']
+        
+        if values.get('street'):
+            partner_vals['street'] = values['street']
+        
+        if values.get('city'):
+            partner_vals['city'] = values['city']
+        
+        if values.get('zip'):
+            partner_vals['zip'] = values['zip']
+        
+        if values.get('website'):
+            partner_vals['website'] = values['website']
+        
+        if values.get('job_position'):
+            partner_vals['function'] = values['job_position']
+        
+        if values.get('vat'):
+            partner_vals['vat'] = values['vat']
+        
         # Handle country
+        country_name = values.get('country')
         if country_name:
             country = self.env['res.country'].search([('name', 'ilike', country_name)], limit=1)
             if country:
                 partner_vals['country_id'] = country.id
+                
+                # Handle state if provided
+                if values.get('state'):
+                    state = self.env['res.country.state'].search([
+                        ('country_id', '=', country.id),
+                        ('name', 'ilike', values['state'])
+                    ], limit=1)
+                    if state:
+                        partner_vals['state_id'] = state.id
         
         partner = self.env['res.partner'].create(partner_vals)
         return partner
@@ -453,8 +516,16 @@ Be precise with Odoo field names and operators. Use proper domain syntax."""
                 text = f"✅ Successfully created Contact: {record.name}\n"
                 if record.email:
                     text += f"Email: {record.email}\n"
+                if record.phone:
+                    text += f"Phone: {record.phone}\n"
+                if record.company_name:
+                    text += f"Company: {record.company_name}\n"
+                if record.function:
+                    text += f"Job: {record.function}\n"
                 if record.country_id:
                     text += f"Country: {record.country_id.name}\n"
+                if record.vat:
+                    text += f"VAT: {record.vat}\n"
                 
                 html = f"""
                 <div style="padding: 10px; background: #d4edda; border: 1px solid #c3e6cb; border-radius: 5px;">
@@ -463,8 +534,30 @@ Be precise with Odoo field names and operators. Use proper domain syntax."""
                 """
                 if record.email:
                     html += f"<p><strong>Email:</strong> {record.email}</p>"
+                if record.phone:
+                    html += f"<p><strong>Phone:</strong> {record.phone}</p>"
+                if record.mobile:
+                    html += f"<p><strong>Mobile:</strong> {record.mobile}</p>"
+                if record.company_name:
+                    html += f"<p><strong>Company:</strong> {record.company_name}</p>"
+                if record.function:
+                    html += f"<p><strong>Position:</strong> {record.function}</p>"
+                if record.street or record.city:
+                    address = []
+                    if record.street:
+                        address.append(record.street)
+                    if record.zip or record.city:
+                        city_zip = f"{record.zip} {record.city}".strip()
+                        if city_zip:
+                            address.append(city_zip)
+                    if address:
+                        html += f"<p><strong>Address:</strong> {', '.join(address)}</p>"
                 if record.country_id:
                     html += f"<p><strong>Country:</strong> {record.country_id.name}</p>"
+                if record.vat:
+                    html += f"<p><strong>VAT:</strong> {record.vat}</p>"
+                if record.website:
+                    html += f"<p><strong>Website:</strong> {record.website}</p>"
                 html += "</div>"
                 
                 return text, html
