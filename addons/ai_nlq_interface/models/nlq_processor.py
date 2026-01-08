@@ -84,12 +84,13 @@ AVAILABLE MODELS:
 - sale.order: Sales Orders (fields: name, partner_id, amount_total, state, date_order, order_line)
 - account.move: Invoices (fields: name, partner_id, amount_total, state, invoice_date, payment_state)
 - res.partner: Customers/Contacts (fields: name, email, phone, company_type)
-- product.product: Products (fields: name, list_price, qty_available)
+- product.template: Products (fields: name, list_price, type, categ_id, default_code)
 - stock.picking: Deliveries (fields: name, partner_id, state, scheduled_date)
 
 QUERY TYPES:
 1. READ: Show/List/Find/Get data (use search_read)
 2. WRITE: Create/Make/Add records (use create)
+3. UPDATE: Edit/Update/Modify existing records (use update)
 
 Return JSON with this structure:
 {
@@ -213,6 +214,59 @@ Response:
     }
 }
 
+Query: "Create a new product called Premium Office Chair with price 450 euros"
+Response:
+{
+    "query_type": "write",
+    "intent": "Create product",
+    "action": "create",
+    "model": "product.template",
+    "values": {
+        "name": "Premium Office Chair",
+        "list_price": 450.0,
+        "type": "consu"
+    }
+}
+
+Query: "Add a product named Wireless Mouse priced at 25.50"
+Response:
+{
+    "query_type": "write",
+    "intent": "Create product",
+    "action": "create",
+    "model": "product.template",
+    "values": {
+        "name": "Wireless Mouse",
+        "list_price": 25.5
+    }
+}
+
+Query: "Update the price of Cabinet with Doors to 160 euros"
+Response:
+{
+    "query_type": "write",
+    "intent": "Update product price",
+    "action": "update",
+    "model": "product.template",
+    "product_name": "Cabinet with Doors",
+    "values": {
+        "list_price": 160.0
+    }
+}
+
+Query: "Change the price of Acoustic Bloc Screens to 320"
+Response:
+{
+    "query_type": "write",
+    "intent": "Update product price",
+    "action": "update",
+    "model": "product.template",
+    "product_name": "Acoustic Bloc Screens",
+    "values": {
+        "list_price": 320.0
+    }
+}
+
 CRITICAL RULES FOR SALES ORDER CREATION:
 - Use "partner_name" NOT "partner_id" - this is the customer's name as text
 - Use "order_lines" (plural) NOT "order_line"
@@ -283,16 +337,27 @@ Be precise with Odoo field names and operators. Use proper domain syntax."""
         return records
     
     def _execute_write_query(self, analysis):
-        """Execute a write/create query"""
+        """Execute a write/create/update query - returns (record, action)"""
         model = analysis.get('model')
+        action = analysis.get('action')
         values = analysis.get('values', {})
         
+        if action == 'update':
+            # Handle update operations
+            if model == 'product.template':
+                return self._update_product(analysis), action
+            else:
+                raise UserError(_("Updating records for model %s is not yet supported.") % model)
+        
+        # Handle create operations
         if model == 'sale.order':
-            return self._create_sale_order(values)
+            return self._create_sale_order(values), action
         elif model == 'account.move':
-            return self._create_invoice(values)
+            return self._create_invoice(values), action
         elif model == 'res.partner':
-            return self._create_partner(values)
+            return self._create_partner(values), action
+        elif model == 'product.template':
+            return self._create_product(values), action
         else:
             raise UserError(_("Creating records for model %s is not yet supported.") % model)
     
@@ -481,7 +546,73 @@ Be precise with Odoo field names and operators. Use proper domain syntax."""
         partner = self.env['res.partner'].create(partner_vals)
         return partner
     
-    def _format_results(self, records, model, query_type):
+    def _create_product(self, values):
+        """Create a new product"""
+        product_vals = {
+            'name': values.get('name', 'New Product'),
+            'type': values.get('type', 'consu'),  # 'consu' = consumable, 'service', 'product' = storable
+            'list_price': float(values.get('list_price', 0.0)),
+            # Clear default taxes to match original product configuration
+            'taxes_id': [(5, 0, 0)],  # Remove all sale taxes
+            'supplier_taxes_id': [(5, 0, 0)],  # Remove all purchase taxes
+        }
+        
+        # Try to find Office Furniture or Saleable category
+        category = self.env['product.category'].search([
+            ('complete_name', 'ilike', 'Office Furniture')
+        ], limit=1)
+        
+        if not category:
+            category = self.env['product.category'].search([
+                ('name', 'ilike', 'Saleable')
+            ], limit=1)
+        
+        if category:
+            product_vals['categ_id'] = category.id
+        
+        # Add optional fields
+        if values.get('default_code'):
+            product_vals['default_code'] = values['default_code']  # Internal reference/SKU
+        
+        if values.get('standard_price'):
+            product_vals['standard_price'] = float(values['standard_price'])  # Cost
+        
+        product = self.env['product.template'].create(product_vals)
+        return product
+    
+    def _update_product(self, analysis):
+        """Update an existing product"""
+        product_name = analysis.get('product_name')
+        values = analysis.get('values', {})
+        
+        if not product_name:
+            raise UserError(_("Product name is required for updating products."))
+        
+        # Find the product
+        product = self.env['product.template'].search([
+            ('name', 'ilike', product_name)
+        ], limit=1)
+        
+        if not product:
+            raise UserError(_("Product '%s' not found. Please check the product name.") % product_name)
+        
+        # Update the product
+        update_vals = {}
+        if 'list_price' in values:
+            update_vals['list_price'] = float(values['list_price'])
+        if 'name' in values:
+            update_vals['name'] = values['name']
+        if 'standard_price' in values:
+            update_vals['standard_price'] = float(values['standard_price'])
+        if 'type' in values:
+            update_vals['type'] = values['type']
+        
+        if update_vals:
+            product.write(update_vals)
+        
+        return product
+    
+    def _format_results(self, records, model, query_type, action='create'):
         """Format results for display"""
         if query_type == 'write':
             # For write operations, show confirmation
@@ -561,6 +692,36 @@ Be precise with Odoo field names and operators. Use proper domain syntax."""
                 html += "</div>"
                 
                 return text, html
+            
+            elif model == 'product.template':
+                record = records
+                
+                if action == 'update':
+                    text = f"✅ Successfully updated Product: {record.name}\n"
+                    text += f"New Price: €{record.list_price:,.2f}\n"
+                    
+                    html = f"""
+                    <div style="padding: 10px; background: #d4edda; border: 1px solid #c3e6cb; border-radius: 5px;">
+                        <h3 style="color: #155724;">✅ Product Updated Successfully</h3>
+                        <p><strong>Product:</strong> {record.name}</p>
+                        <p><strong>New Price:</strong> €{record.list_price:,.2f}</p>
+                        <p><strong>Type:</strong> {record.type}</p>
+                    </div>
+                    """
+                else:
+                    text = f"✅ Successfully created Product: {record.name}\n"
+                    text += f"Price: €{record.list_price:,.2f}\n"
+                    
+                    html = f"""
+                    <div style="padding: 10px; background: #d4edda; border: 1px solid #c3e6cb; border-radius: 5px;">
+                        <h3 style="color: #155724;">✅ Product Created Successfully</h3>
+                        <p><strong>Product:</strong> {record.name}</p>
+                        <p><strong>Price:</strong> €{record.list_price:,.2f}</p>
+                        <p><strong>Type:</strong> {record.type}</p>
+                    </div>
+                    """
+                
+                return text, html
         
         # For read operations, format table
         if not records:
@@ -627,12 +788,13 @@ Be precise with Odoo field names and operators. Use proper domain syntax."""
             if analysis.get('query_type') == 'read':
                 results = self._execute_read_query(analysis)
                 record_ids = ','.join([str(r['id']) for r in results]) if results else ''
+                action = None
             else:  # write
-                results = self._execute_write_query(analysis)
+                results, action = self._execute_write_query(analysis)
                 record_ids = str(results.id)
             
             # Step 3: Format results
-            result_text, result_html = self._format_results(results, analysis.get('model'), analysis.get('query_type'))
+            result_text, result_html = self._format_results(results, analysis.get('model'), analysis.get('query_type'), action)
             
             execution_time = time.time() - start_time
             
