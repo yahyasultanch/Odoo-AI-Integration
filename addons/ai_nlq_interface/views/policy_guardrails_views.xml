@@ -1,0 +1,128 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    
+    <!-- Policy Guardrails Form View -->
+    <record id="view_policy_guardrails_form" model="ir.ui.view">
+        <field name="name">ai.policy.guardrails.form</field>
+        <field name="model">ai.policy.guardrails</field>
+        <field name="arch" type="xml">
+            <form string="Policy &amp; Guardrails">
+                <sheet>
+                    <div class="oe_button_box" name="button_box">
+                        <field name="active" widget="boolean_toggle"/>
+                    </div>
+                    
+                    <div class="oe_title">
+                        <h1>
+                            <field name="name" placeholder="e.g., Maximum Order Amount"/>
+                        </h1>
+                    </div>
+                    
+                    <group>
+                        <group>
+                            <field name="policy_type"/>
+                            <field name="company_id" groups="base.group_multi_company"/>
+                        </group>
+                    </group>
+                    
+                    <notebook>
+                        <page string="Spend Caps" name="spend_caps" invisible="policy_type != 'spend_cap'">
+                            <group>
+                                <group string="Amount Limits">
+                                    <field name="max_order_amount"/>
+                                    <field name="max_daily_amount"/>
+                                    <field name="max_monthly_amount"/>
+                                </group>
+                                <group string="Apply To">
+                                    <field name="apply_to_user_ids" widget="many2many_tags"/>
+                                    <field name="apply_to_partner_ids" widget="many2many_tags"/>
+                                </group>
+                            </group>
+                            <div class="alert alert-info" role="alert">
+                                <strong>Note:</strong> Leave "Apply To" fields empty to apply to all users/customers.
+                                Set amounts to 0 to disable specific limits.
+                            </div>
+                        </page>
+                        
+                        <page string="Approval Rules" name="approval" invisible="policy_type != 'approval_required'">
+                            <group>
+                                <group>
+                                    <field name="require_approval_above"/>
+                                    <field name="approval_group_id"/>
+                                </group>
+                            </group>
+                            <div class="alert alert-info" role="alert">
+                                <strong>Note:</strong> Orders exceeding the threshold will be flagged for approval.
+                            </div>
+                        </page>
+                        
+                        <page string="Fiscal Position" name="fiscal" invisible="policy_type != 'fiscal_position'">
+                            <group>
+                                <group>
+                                    <field name="enforce_fiscal_position"/>
+                                    <field name="validate_vat_number"/>
+                                </group>
+                            </group>
+                            <div class="alert alert-info" role="alert">
+                                <strong>Fiscal Position:</strong> Ensures correct tax rules are applied based on customer country.<br/>
+                                <strong>VAT Validation:</strong> Warns if intra-EU customers missing VAT numbers.
+                            </div>
+                        </page>
+                        
+                        <page string="User Permissions" name="permissions" invisible="policy_type != 'user_permission'">
+                            <group>
+                                <group>
+                                    <field name="max_order_amount"/>
+                                    <field name="apply_to_user_ids" widget="many2many_tags"/>
+                                </group>
+                            </group>
+                            <div class="alert alert-info" role="alert">
+                                <strong>Note:</strong> Restricts specific users from creating orders above certain amounts.
+                            </div>
+                        </page>
+                    </notebook>
+                </sheet>
+            </form>
+        </field>
+    </record>
+    
+    <!-- Policy Guardrails Tree View -->
+    <record id="view_policy_guardrails_tree" model="ir.ui.view">
+        <field name="name">ai.policy.guardrails.tree</field>
+        <field name="model">ai.policy.guardrails</field>
+        <field name="arch" type="xml">
+            <list string="Policies &amp; Guardrails" decoration-muted="not active">
+                <field name="name"/>
+                <field name="policy_type"/>
+                <field name="max_order_amount" optional="hide"/>
+                <field name="require_approval_above" optional="hide"/>
+                <field name="active" widget="boolean_toggle"/>
+                <field name="company_id" groups="base.group_multi_company"/>
+            </list>
+        </field>
+    </record>
+    
+    <!-- Policy Guardrails Action -->
+    <record id="action_policy_guardrails" model="ir.actions.act_window">
+        <field name="name">Policy &amp; Guardrails</field>
+        <field name="res_model">ai.policy.guardrails</field>
+        <field name="view_mode">list,form</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">
+                Create your first policy
+            </p>
+            <p>
+                Set up guardrails for AI operations including spend caps, fiscal position validation, and approval workflows.
+            </p>
+        </field>
+    </record>
+    
+    <!-- Add menu item -->
+    <menuitem
+        id="menu_policy_guardrails"
+        name="Policies &amp; Guardrails"
+        parent="ai_nlq_interface.menu_ai_assistant_root"
+        action="action_policy_guardrails"
+        sequence="30"/>
+    
+</odoo>

@@ -1,3 +1,5 @@
 id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
 access_nlq_query_system,ai.nlq.query.system,model_ai_nlq_query,base.group_system,1,1,1,1
 access_nlq_processor_system,ai.nlq.processor.system,model_ai_nlq_processor,base.group_system,1,1,1,1
+access_policy_guardrails_system,ai.policy.guardrails.system,model_ai_policy_guardrails,base.group_system,1,1,1,1
+access_policy_validator_system,ai.policy.validator.system,model_ai_policy_validator,base.group_system,1,1,1,1

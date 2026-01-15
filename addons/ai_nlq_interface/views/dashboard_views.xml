@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    
+    <!-- AI Assistant Dashboard -->
+    <record id="view_ai_assistant_dashboard" model="ir.ui.view">
+        <field name="name">ai.assistant.dashboard</field>
+        <field name="model">ai.nlq.query</field>
+        <field name="arch" type="xml">
+            <kanban class="o_kanban_dashboard">
+                <field name="id"/>
+                <templates>
+                    <t t-name="card">
+                        <div class="container o_kanban_card_content">
+                            <div class="row">
+                                <div class="col-12">
+                                    <h1 class="text-center mt-5 mb-3">AI Assistant</h1>
+                                    <p class="text-center text-muted">Natural Language Interface for Odoo</p>
+                                </div>
+                            </div>
+                            
+                            <div class="row mt-5">
+                                <div class="col-md-6 mb-4">
+                                    <div class="card h-100">
+                                        <div class="card-body text-center">
+                                            <i class="fa fa-comments fa-3x text-primary mb-3"/>
+                                            <h4>Ask AI</h4>
+                                            <p>Query your Odoo data using natural language</p>
+                                            <a type="action" name="%(action_nlq_processor_wizard)d" class="btn btn-primary">Open</a>
+                                        </div>
+                                    </div>
+                                </div>
+                                
+                                <div class="col-md-6 mb-4">
+                                    <div class="card h-100">
+                                        <div class="card-body text-center">
+                                            <i class="fa fa-history fa-3x text-info mb-3"/>
+                                            <h4>Query History</h4>
+                                            <p>View all past AI queries and results</p>
+                                            <a type="action" name="%(action_nlq_query_history)d" class="btn btn-info">Open</a>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                            
+                            <div class="row">
+                                <div class="col-md-6 mb-4">
+                                    <div class="card h-100">
+                                        <div class="card-body text-center">
+                                            <i class="fa fa-shield fa-3x text-warning mb-3"/>
+                                            <h4>Policies &amp; Guardrails</h4>
+                                            <p>Configure validation rules and spend caps</p>
+                                            <a href="/odoo/action-ai_nlq_interface.action_policy_guardrails" class="btn btn-warning">Open</a>
+                                        </div>
+                                    </div>
+                                </div>
+                                
+                                <div class="col-md-6 mb-4">
+                                    <div class="card h-100">
+                                        <div class="card-body text-center">
+                                            <i class="fa fa-list-alt fa-3x text-success mb-3"/>
+                                            <h4>Audit Logs</h4>
+                                            <p>Track all AI-driven actions with transparency</p>
+                                            <a href="/odoo/action-ai_audit_log.action_ai_audit_log" class="btn btn-success">Open</a>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </t>
+                </templates>
+            </kanban>
+        </field>
+    </record>
+    
+    <!-- Dashboard Action -->
+    <record id="action_ai_assistant_dashboard" model="ir.actions.act_window">
+        <field name="name">AI Assistant</field>
+        <field name="res_model">ai.nlq.query</field>
+        <field name="view_mode">kanban</field>
+        <field name="view_id" ref="view_ai_assistant_dashboard"/>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">
+                Welcome to AI Assistant!
+            </p>
+        </field>
+    </record>
+    
+</odoo>

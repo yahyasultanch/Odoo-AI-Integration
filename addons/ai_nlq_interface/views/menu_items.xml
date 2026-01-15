@@ -5,6 +5,7 @@
         id="menu_ai_assistant_root"
         name="AI Assistant"
         sequence="5"
+        action="action_ai_assistant_dashboard"
         web_icon="ai_nlq_interface,static/description/icon.png"
         groups="base.group_system"/>
     

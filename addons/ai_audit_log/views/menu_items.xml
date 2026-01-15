@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    
+    <!-- Add menu to AI Assistant -->
+    <menuitem
+        id="menu_ai_audit_log"
+        name="Audit Logs"
+        parent="ai_nlq_interface.menu_ai_assistant_root"
+        action="action_ai_audit_log"
+        sequence="40"/>
+    
+</odoo>

@@ -1,0 +1,169 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    
+    <!-- AI Audit Log List View -->
+    <record id="view_ai_audit_log_list" model="ir.ui.view">
+        <field name="name">ai.audit.log.list</field>
+        <field name="model">ai.audit.log</field>
+        <field name="arch" type="xml">
+            <list string="AI Audit Logs" decoration-danger="has_errors" decoration-success="status=='success'">
+                <field name="create_date" string="Timestamp"/>
+                <field name="user_id"/>
+                <field name="action_type"/>
+                <field name="model_name"/>
+                <field name="record_count"/>
+                <field name="status" widget="badge" decoration-success="status=='success'" decoration-danger="status=='failed'" decoration-warning="status=='partial'"/>
+                <field name="user_prompt" optional="hide"/>
+                <field name="ai_intent" optional="show"/>
+                <field name="execution_time" optional="hide"/>
+                <field name="source" optional="hide"/>
+                <field name="has_errors" invisible="1"/>
+            </list>
+        </field>
+    </record>
+    
+    <!-- AI Audit Log Form View -->
+    <record id="view_ai_audit_log_form" model="ir.ui.view">
+        <field name="name">ai.audit.log.form</field>
+        <field name="model">ai.audit.log</field>
+        <field name="arch" type="xml">
+            <form string="AI Audit Log" create="false" edit="false" delete="false">
+                <header>
+                    <button name="action_view_record" type="object" string="View Affected Records" 
+                            class="oe_highlight" invisible="not model_name or not record_ids"/>
+                    <field name="status" widget="statusbar" statusbar_visible="success,failed,partial"/>
+                </header>
+                <sheet>
+                    <div class="oe_button_box" name="button_box">
+                        <button name="action_view_record" type="object" class="oe_stat_button" icon="fa-external-link"
+                                invisible="not model_name or not record_ids">
+                            <field name="record_count" widget="statinfo" string="Records"/>
+                        </button>
+                    </div>
+                    
+                    <group>
+                        <group string="Request Information">
+                            <field name="create_date"/>
+                            <field name="user_id"/>
+                            <field name="company_id" groups="base.group_multi_company"/>
+                            <field name="source"/>
+                            <field name="session_id" invisible="not session_id"/>
+                            <field name="ip_address" invisible="not ip_address"/>
+                        </group>
+                        <group string="Action Details">
+                            <field name="action_type"/>
+                            <field name="model_name"/>
+                            <field name="ai_intent"/>
+                            <field name="execution_time" widget="float_time"/>
+                            <field name="has_errors" invisible="1"/>
+                        </group>
+                    </group>
+                    
+                    <notebook>
+                        <page string="User Prompt &amp; Response">
+                            <group>
+                                <field name="user_prompt" nolabel="1" placeholder="User's natural language query..."/>
+                            </group>
+                            <separator string="AI Response"/>
+                            <group>
+                                <field name="ai_response" nolabel="1" placeholder="AI's response to user..."/>
+                            </group>
+                        </page>
+                        
+                        <page string="Execution Details">
+                            <group>
+                                <group string="Tools &amp; Methods">
+                                    <field name="tools_used" widget="ace" options="{'mode': 'json'}" nolabel="1"/>
+                                </group>
+                                <group string="Affected Records">
+                                    <field name="record_ids" widget="ace" options="{'mode': 'json'}" nolabel="1"/>
+                                </group>
+                            </group>
+                        </page>
+                        
+                        <page string="Data Changes" invisible="action_type in ['read', 'search', 'delete']">
+                            <group>
+                                <group string="Before Values">
+                                    <field name="before_values" widget="ace" options="{'mode': 'json'}" nolabel="1"/>
+                                </group>
+                                <group string="After Values">
+                                    <field name="after_values" widget="ace" options="{'mode': 'json'}" nolabel="1"/>
+                                </group>
+                            </group>
+                            <separator string="Field Changes Summary"/>
+                            <group>
+                                <field name="field_changes" widget="ace" options="{'mode': 'json'}" nolabel="1"/>
+                            </group>
+                        </page>
+                        
+                        <page string="Errors" invisible="status == 'success'">
+                            <group>
+                                <field name="error_message" nolabel="1" placeholder="No errors"/>
+                            </group>
+                        </page>
+                    </notebook>
+                </sheet>
+            </form>
+        </field>
+    </record>
+    
+    <!-- AI Audit Log Search View -->
+    <record id="view_ai_audit_log_search" model="ir.ui.view">
+        <field name="name">ai.audit.log.search</field>
+        <field name="model">ai.audit.log</field>
+        <field name="arch" type="xml">
+            <search string="AI Audit Logs">
+                <field name="user_prompt" string="Prompt" filter_domain="[('user_prompt', 'ilike', self)]"/>
+                <field name="user_id"/>
+                <field name="model_name"/>
+                <field name="ai_intent"/>
+                
+                <filter string="Today" name="filter_today" domain="[('create_date', '&gt;=', context_today().strftime('%Y-%m-%d'))]"/>
+                <filter string="This Week" name="filter_week" domain="[('create_date', '&gt;=', (context_today() - datetime.timedelta(days=7)).strftime('%Y-%m-%d'))]"/>
+                <filter string="This Month" name="filter_month" domain="[('create_date', '&gt;=', (context_today() - datetime.timedelta(days=30)).strftime('%Y-%m-%d'))]"/>
+                
+                <separator/>
+                <filter string="Success" name="filter_success" domain="[('status', '=', 'success')]"/>
+                <filter string="Failed" name="filter_failed" domain="[('status', '=', 'failed')]"/>
+                <filter string="Partial" name="filter_partial" domain="[('status', '=', 'partial')]"/>
+                
+                <separator/>
+                <filter string="Create" name="filter_create" domain="[('action_type', '=', 'create')]"/>
+                <filter string="Update" name="filter_update" domain="[('action_type', '=', 'update')]"/>
+                <filter string="Delete" name="filter_delete" domain="[('action_type', '=', 'delete')]"/>
+                <filter string="Read" name="filter_read" domain="[('action_type', '=', 'read')]"/>
+                
+                <separator/>
+                <filter string="Web UI" name="filter_web" domain="[('source', '=', 'web_ui')]"/>
+                <filter string="Email" name="filter_email" domain="[('source', '=', 'email')]"/>
+                <filter string="API" name="filter_api" domain="[('source', '=', 'api')]"/>
+                
+                <group expand="0" string="Group By">
+                    <filter string="User" name="group_user" context="{'group_by': 'user_id'}"/>
+                    <filter string="Action Type" name="group_action" context="{'group_by': 'action_type'}"/>
+                    <filter string="Model" name="group_model" context="{'group_by': 'model_name'}"/>
+                    <filter string="Status" name="group_status" context="{'group_by': 'status'}"/>
+                    <filter string="Source" name="group_source" context="{'group_by': 'source'}"/>
+                    <filter string="Date" name="group_date" context="{'group_by': 'create_date:day'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+    
+    <!-- AI Audit Log Action -->
+    <record id="action_ai_audit_log" model="ir.actions.act_window">
+        <field name="name">AI Audit Logs</field>
+        <field name="res_model">ai.audit.log</field>
+        <field name="view_mode">list,form</field>
+        <field name="context">{'search_default_filter_today': 1}</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">
+                No AI actions recorded yet
+            </p>
+            <p>
+                All AI-driven actions will be logged here with complete transparency including prompts, intents, tools used, and data changes.
+            </p>
+        </field>
+    </record>
+    
+</odoo>

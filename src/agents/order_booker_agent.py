@@ -7,13 +7,16 @@ from pathlib import Path
 sys.path.append(str(Path(__file__).parent.parent))
 
 from typing import Dict, Any
+import time
 from services.odoo_client import OdooClient
 from services.ai_service import AIService
+from services.policy_validator import PolicyValidator
 
 class OrderBookerAgent:
     def __init__(self):
         self.odoo = OdooClient()
         self.ai = AIService()
+        self.policy_validator = PolicyValidator(self.odoo)
     
     def process_email(self, email_content: str) -> Dict[str, Any]:
         """
@@ -35,6 +38,8 @@ class OrderBookerAgent:
             "extracted_data": {},
             "errors": []
         }
+        
+        start_time = time.time()
         
         try:
             # Step 1: Extract order details using AI
@@ -166,7 +171,32 @@ class OrderBookerAgent:
                 result["message"] = "Failed: No valid products found in Odoo"
                 return result
             
-            # Step 5: Create draft sales order
+            # Step 5: Validate against policies & guardrails
+            print(f"\n🛡️  Validating against policies...")
+            order_total = self.policy_validator.calculate_order_total(order_lines)
+            
+            order_data_for_validation = {
+                'partner_id': partner_id,
+                'order_line': order_lines,
+                'order_total': order_total
+            }
+            
+            validation_result = self.policy_validator.validate_order_creation(order_data_for_validation)
+            
+            if not validation_result['valid']:
+                result["errors"].extend(validation_result['errors'])
+                result["message"] = "Policy validation failed: " + "; ".join(validation_result['errors'])
+                print(f"\n❌ {result['message']}")
+                return result
+            
+            if validation_result['warnings']:
+                for warning in validation_result['warnings']:
+                    print(f"⚠️  Warning: {warning}")
+            
+            if validation_result['requires_approval']:
+                print(f"⚠️  This order requires approval")
+            
+            # Step 6: Create draft sales order
             print(f"\n📝 Creating draft sales order...")
             order_values = {
                 'partner_id': partner_id,
@@ -177,7 +207,28 @@ class OrderBookerAgent:
             if extracted_data.get('notes'):
                 order_values['note'] = extracted_data['notes']
             
+            # Add approval note if required
+            if validation_result.get('requires_approval'):
+                approval_note = '\n\n⚠️ REQUIRES APPROVAL: ' + '; '.join(validation_result['warnings'])
+                if order_values.get('note'):
+                    order_values['note'] += approval_note
+                else:
+                    order_values['note'] = approval_note.strip()
+            
             order_id = self.odoo.create('sale.order', order_values)
+            
+            # Calculate execution time
+            execution_time = (time.time() - start_time) * 1000  # Convert to milliseconds
+            
+            # Log to audit system if available
+            self._log_audit(
+                email_content=email_content,
+                extracted_data=extracted_data,
+                order_id=order_id,
+                execution_time=execution_time,
+                status='success',
+                order_total=order_total
+            )
             
             result["success"] = True
             result["order_id"] = order_id
@@ -187,10 +238,65 @@ class OrderBookerAgent:
             return result
             
         except Exception as e:
+            execution_time = (time.time() - start_time) * 1000
+            
+            # Log failed attempt to audit
+            self._log_audit(
+                email_content=email_content,
+                extracted_data=extracted_data if 'extracted_data' in locals() else {},
+                order_id=None,
+                execution_time=execution_time,
+                status='failed',
+                error_message=str(e)
+            )
+            
             result["errors"].append(str(e))
             result["message"] = f"Error: {str(e)}"
             print(f"\n❌ Error: {str(e)}")
             return result
+    
+    def _log_audit(self, email_content, extracted_data, order_id, execution_time, status, order_total=0, error_message=None):
+        """Log action to AI Audit Log if module is installed"""
+        try:
+            # Check if audit log module is installed
+            audit_module = self.odoo.search('ir.module.module', [
+                ('name', '=', 'ai_audit_log'),
+                ('state', '=', 'installed')
+            ])
+            
+            if not audit_module:
+                return  # Audit module not installed, skip logging
+            
+            # Prepare audit data
+            audit_data = {
+                'user_prompt': f"Email Order: {email_content[:200]}...",  # Truncate for display
+                'action_type': 'create',
+                'model_name': 'sale.order',
+                'ai_intent': 'Create sales order from email',
+                'record_ids': str([order_id]) if order_id else '[]',
+                'tools_used': str(['Azure OpenAI', 'Email Parser', 'Order Booker Agent']),
+                'status': status,
+                'execution_time': execution_time,
+                'source': 'email',
+                'after_values': str({
+                    'partner_email': extracted_data.get('customer_email'),
+                    'order_id': order_id,
+                    'order_total': order_total,
+                    'items': len(extracted_data.get('items', []))
+                }) if extracted_data else '{}',
+                'ai_response': f"Created sales order #{order_id}" if order_id else "Failed to create order",
+            }
+            
+            if error_message:
+                audit_data['error_message'] = error_message
+            
+            # Create audit log entry
+            self.odoo.create('ai.audit.log', audit_data)
+            print(f"📋 Audit log created")
+            
+        except Exception as e:
+            # Don't fail the main operation if audit logging fails
+            print(f"⚠️  Warning: Failed to create audit log: {e}")
 
 
 # Test function

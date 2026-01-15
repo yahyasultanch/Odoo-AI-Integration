@@ -478,11 +478,36 @@ Be precise with Odoo field names and operators. Use proper domain syntax."""
         if not order_lines:
             raise UserError(_("No valid products found for the order."))
         
+        # POLICY & GUARDRAILS VALIDATION
+        order_values_for_validation = {
+            'partner_id': partner.id,
+            'order_line': order_lines,
+        }
+        
+        validator = self.env['ai.policy.validator']
+        validation_result = validator.validate_sales_order_creation(order_values_for_validation)
+        
+        if not validation_result['valid']:
+            error_msg = "Policy Validation Failed:\n" + "\n".join(validation_result['errors'])
+            raise UserError(_(error_msg))
+        
+        if validation_result['warnings']:
+            _logger.warning("Policy Warnings: %s", validation_result['warnings'])
+        
+        if validation_result['requires_approval']:
+            _logger.info("Order requires approval: %s", validation_result['warnings'])
+        
         # Create sales order
         order = self.env['sale.order'].create({
             'partner_id': partner.id,
             'order_line': order_lines,
         })
+        
+        # Add note if approval required
+        if validation_result['requires_approval']:
+            order.write({
+                'note': 'REQUIRES APPROVAL: ' + ', '.join(validation_result['warnings'])
+            })
         
         return order
     
@@ -770,6 +795,7 @@ Be precise with Odoo field names and operators. Use proper domain syntax."""
         query_record.mark_processing()
         
         start_time = time.time()
+        audit_log_id = None
         
         try:
             # Step 1: Analyze query with AI
@@ -784,26 +810,82 @@ Be precise with Odoo field names and operators. Use proper domain syntax."""
                 'raw_ai_response': json.dumps(analysis, indent=2)
             })
             
+            # Capture before values for audit (only for write operations)
+            before_values = {}
+            if analysis.get('query_type') == 'write' and analysis.get('action') == 'update':
+                model_name = analysis.get('model')
+                if model_name and 'product_name' in analysis.get('values', {}):
+                    # For product updates, get current values
+                    product_name = analysis.get('product_name')
+                    if product_name:
+                        products = self.env['product.template'].search([('name', 'ilike', product_name)], limit=1)
+                        if products:
+                            before_values = {
+                                'list_price': products.list_price,
+                                'name': products.name
+                            }
+            
             # Step 2: Execute query
             if analysis.get('query_type') == 'read':
                 results = self._execute_read_query(analysis)
-                record_ids = ','.join([str(r['id']) for r in results]) if results else ''
+                record_ids = [r['id'] for r in results] if results else []
                 action = None
+                after_values = {}
             else:  # write
                 results, action = self._execute_write_query(analysis)
-                record_ids = str(results.id)
+                record_ids = [results.id] if results else []
+                # Capture after values
+                if results and analysis.get('action') in ['create', 'update']:
+                    after_values = {
+                        'name': results.name if hasattr(results, 'name') else '',
+                        'id': results.id
+                    }
+                    if hasattr(results, 'list_price'):
+                        after_values['list_price'] = results.list_price
+                    if hasattr(results, 'amount_total'):
+                        after_values['amount_total'] = results.amount_total
+                else:
+                    after_values = {}
             
             # Step 3: Format results
             result_text, result_html = self._format_results(results, analysis.get('model'), analysis.get('query_type'), action)
             
-            execution_time = time.time() - start_time
+            execution_time = (time.time() - start_time) * 1000  # Convert to milliseconds
+            
+            # Calculate field changes
+            field_changes = {}
+            if before_values and after_values:
+                for field in before_values:
+                    if field in after_values and before_values[field] != after_values.get(field):
+                        field_changes[field] = {
+                            'old': before_values[field],
+                            'new': after_values[field]
+                        }
+            
+            # Create audit log entry
+            if self.env['ir.module.module'].search([('name', '=', 'ai_audit_log'), ('state', '=', 'installed')]):
+                audit_log_id = self.env['ai.audit.log'].log_action(
+                    user_prompt=self.query_text,
+                    action_type=analysis.get('action', 'read'),
+                    model_name=analysis.get('model'),
+                    ai_intent=analysis.get('intent'),
+                    record_ids=record_ids,
+                    tools_used=['Azure OpenAI', 'Odoo ORM'],
+                    before_values=before_values if before_values else None,
+                    after_values=after_values if after_values else None,
+                    field_changes=field_changes if field_changes else None,
+                    status='success',
+                    execution_time=execution_time,
+                    source='web_ui',
+                    ai_response=result_text
+                )
             
             # Update query record
             query_record.mark_success(
                 result_text=result_text,
                 result_html=result_html,
-                record_ids=record_ids,
-                execution_time=execution_time
+                record_ids=','.join([str(r) for r in record_ids]) if record_ids else '',
+                execution_time=execution_time / 1000  # Convert back to seconds for query record
             )
             
             # Update wizard with results
@@ -823,12 +905,31 @@ Be precise with Odoo field names and operators. Use proper domain syntax."""
             }
             
         except Exception as e:
-            execution_time = time.time() - start_time
+            execution_time = (time.time() - start_time) * 1000  # Convert to milliseconds
             error_msg = str(e)
             _logger.error(f"Query processing failed: {error_msg}")
             
+            # Create failed audit log entry
+            if self.env['ir.module.module'].search([('name', '=', 'ai_audit_log'), ('state', '=', 'installed')]):
+                try:
+                    self.env['ai.audit.log'].log_action(
+                        user_prompt=self.query_text,
+                        action_type='search',  # Default to search if analysis failed
+                        model_name=analysis.get('model') if 'analysis' in locals() else 'unknown',
+                        ai_intent=analysis.get('intent') if 'analysis' in locals() else 'unknown',
+                        record_ids=[],
+                        tools_used=['Azure OpenAI'],
+                        status='failed',
+                        error_message=error_msg,
+                        execution_time=execution_time,
+                        source='web_ui',
+                        ai_response=error_msg
+                    )
+                except Exception as audit_error:
+                    _logger.error(f"Failed to create audit log: {audit_error}")
+            
             query_record.mark_failed(error_msg)
-            query_record.write({'execution_time': execution_time})
+            query_record.write({'execution_time': execution_time / 1000})  # Convert back to seconds
             
             raise UserError(_("Failed to process query: %s") % error_msg)
     
