@@ -3,3 +3,4 @@ access_nlq_query_system,ai.nlq.query.system,model_ai_nlq_query,base.group_system
 access_nlq_processor_system,ai.nlq.processor.system,model_ai_nlq_processor,base.group_system,1,1,1,1
 access_policy_guardrails_system,ai.policy.guardrails.system,model_ai_policy_guardrails,base.group_system,1,1,1,1
 access_policy_validator_system,ai.policy.validator.system,model_ai_policy_validator,base.group_system,1,1,1,1
+access_assistant_dashboard_system,ai.assistant.dashboard.system,model_ai_assistant_dashboard,base.group_system,1,1,1,1
