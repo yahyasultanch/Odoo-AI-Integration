@@ -30,14 +30,35 @@ class AIService:
         )
         return response.choices[0].message.content
     
-    def extract_order_from_email(self, email_content: str) -> Dict[str, Any]:
+    def extract_order_from_email(self, email_content: str, product_list: List[str] = None) -> Dict[str, Any]:
         """
         Extract order details from customer email using AI
         Returns comprehensive contact and order information
+        
+        Args:
+            email_content: The email text to parse
+            product_list: Optional list of available product names for matching
         """
-        system_prompt = """You are an order processing assistant. Extract order details and contact information from customer emails.
+        
+        # Build product list section if provided
+        products_section = ""
+        if product_list:
+            products_section = f"""
+
+AVAILABLE PRODUCTS IN CATALOG:
+{chr(10).join(['- ' + p for p in product_list])}
+
+PRODUCT MATCHING RULES:
+- Match products to the EXACT names from the catalog above
+- Handle typos (e.g., "Acustic" → "Acoustic Bloc Screens", "Cabnet" → "Cabinet with Doors")
+- Match descriptions to product names (e.g., "height-adjustable desk" → "Standing Desk Pro", "big meeting tables" → "Large Meeting Table")
+- If customer says "office chair" it could match "Office Chair", "Office Chair Black", or "Ergonomic Chair" - pick the most generic one
+- For misspellings like "Erganomik" → "Ergonomic Chair", "Drawwer" → "Drawer"
+- CRITICAL: Return product names EXACTLY as they appear in the catalog above"""
+        
+        system_prompt = f"""You are an order processing assistant. Extract order details and contact information from customer emails.
 Return a JSON object with this exact structure:
-{
+{{
     "customer_name": "Full Name",
     "customer_email": "email@example.com",
     "company": "Company Name (if mentioned)",
@@ -52,28 +73,76 @@ Return a JSON object with this exact structure:
     "website": "Website URL",
     "vat": "VAT/Tax ID",
     "products": [
-        {"name": "Product Name", "quantity": 2, "price": 100.00}
+        {{"name": "Exact Product Name from catalog", "quantity": 2, "price": null}}
     ],
     "notes": "Any additional notes or special requests"
-}
+}}
 
 EXTRACTION RULES:
-- Look for contact details in email signature, body, and headers
-- Extract all available fields - set to null if not found
-- For country: Belgium is default if not specified
-- Phone/Mobile: extract any phone numbers found
-- Company: look for company names in signature or from field
-- Address: extract complete address if present
-- Job title: look in signature (e.g., "CEO", "Manager", "Director")
-- VAT: look for VAT numbers, tax IDs, or company registration numbers
-- Be thorough but accurate - only extract what's clearly stated"""
+1. CONTACT DETAILS:
+   - CRITICAL: The email will always have a "From:" header with sender's email address
+   - If no signature email is found in the body, ALWAYS use the "From:" email address as customer_email
+   - Extract customer name from signature if present, otherwise from "From:" header
+   - Look for additional contact details in email signature, body, and headers
+   - Extract all available fields - set to null if not found
+   - Phone/Mobile: extract any phone numbers found
+   - Company: look for company names in signature or from field
+   - Address: extract complete address if present
+   - Job title: look in signature (e.g., "CEO", "Manager", "Director")
+   - VAT: look for VAT numbers, tax IDs, or company registration numbers
+
+2. COUNTRY INFERENCE (PRIORITY ORDER):
+   a) If country is EXPLICITLY mentioned in email → use that country
+   b) If not mentioned, infer from EMAIL DOMAIN:
+      - .de email → Germany
+      - .fr email → France
+      - .uk or .co.uk email → United Kingdom
+      - .es email → Spain
+      - .nl email → Netherlands
+      - .be email → Belgium
+      - .at email → Austria
+      - .it email → Italy
+      - .pl email → Poland
+      - .ch email → Switzerland
+   c) If no email domain clue, infer from PHONE CODE:
+      - +49 → Germany
+      - +33 → France
+      - +44 → United Kingdom
+      - +34 → Spain
+      - +31 → Netherlands
+      - +32 → Belgium
+      - +43 → Austria
+      - +39 → Italy
+      - +48 → Poland
+      - +41 → Switzerland
+   d) If no phone clue, infer from CITY:
+      - Berlin, Munich, Hamburg → Germany
+      - Paris, Lyon, Marseille → France
+      - London, Manchester → United Kingdom
+      - Madrid, Barcelona → Spain
+      - Amsterdam, Rotterdam → Netherlands
+      - Brussels, Antwerp → Belgium
+      - Vienna → Austria
+      - Rome, Milan → Italy
+      - Warsaw, Krakow → Poland
+   e) If no clues at all → Default to Belgium
+   
+3. COMPANY LEGAL FORM HINTS:
+   - GmbH → Germany
+   - SARL, SAS → France
+   - Ltd, PLC → United Kingdom
+   - SL, SA → Spain
+   - BV, NV → Netherlands
+   - BVBA, NV → Belgium{products_section}
+
+Be thorough but accurate - only extract what's clearly stated or can be reliably inferred"""
 
         messages = [
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": f"Extract order details from this email:\n\n{email_content}"}
         ]
         
-        response = self.chat_completion(messages, temperature=0.3, max_tokens=500)
+        response = self.chat_completion(messages, temperature=0.3, max_tokens=800)
         
         try:
             # Extract JSON from response

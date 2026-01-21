@@ -42,26 +42,35 @@ class OrderBookerAgent:
         start_time = time.time()
         
         try:
-            # Step 1: Extract order details using AI
-            print("🤖 Extracting order details from email...")
-            extracted_data = self.ai.extract_order_from_email(email_content)
+            # Step 1: Fetch available products from Odoo
+            print("📦 Fetching product catalog from Odoo...")
+            all_products = self.odoo.search_read('product.template', 
+                                                 [['sale_ok', '=', True]], 
+                                                 ['name'], 
+                                                 limit=200)
+            product_names = [p['name'] for p in all_products]
+            print(f"✅ Loaded {len(product_names)} products for AI matching")
+            
+            # Step 2: Extract order details using AI with product list
+            print("\n🤖 Extracting order details from email...")
+            extracted_data = self.ai.extract_order_from_email(email_content, product_list=product_names)
             result["extracted_data"] = extracted_data
             print(f"✅ Extracted: {extracted_data}")
             
-            # Step 2: Validate extracted data
-            if not extracted_data.get("customer_email"):
-                result["errors"].append("No customer email found in email")
-                result["message"] = "Failed: Missing customer email"
-                return result
-            
+            # Step 3: Validate extracted data
             if not extracted_data.get("products") or len(extracted_data["products"]) == 0:
                 result["errors"].append("No products found in email")
                 result["message"] = "Failed: No products to order"
                 return result
             
-            # Step 3: Find or create customer in Odoo
-            print(f"\n🔍 Looking up customer: {extracted_data['customer_email']}")
-            partner = self.odoo.get_partner_by_email(extracted_data["customer_email"])
+            # Step 4: Find or create customer in Odoo
+            # Always use email as primary identifier (from "From" header or signature)
+            customer_email = extracted_data.get('customer_email')
+            print(f"\n🔍 Looking up customer: {customer_email}")
+            
+            partner = None
+            if customer_email:
+                partner = self.odoo.get_partner_by_email(customer_email)
             
             if not partner:
                 # Create new customer with comprehensive contact details
@@ -69,9 +78,12 @@ class OrderBookerAgent:
                 
                 # Build comprehensive partner values
                 partner_values = {
-                    'name': extracted_data.get("customer_name", "Unknown Customer"),
-                    'email': extracted_data["customer_email"]
+                    'name': extracted_data.get("customer_name", "Unknown Customer")
                 }
+                
+                # Add email if available
+                if extracted_data.get("customer_email"):
+                    partner_values['email'] = extracted_data["customer_email"]
                 
                 # Add optional fields if present
                 if extracted_data.get("company"):
@@ -134,7 +146,7 @@ class OrderBookerAgent:
                 # Get full partner data including country
                 partner = self.odoo.read('res.partner', [partner_id], ['id', 'country_id'])[0]
             
-            # Step 4: Process products and create order lines with taxes
+            # Step 5: Process products and create order lines with taxes
             # Determine tax based on customer's country
             tax_id = None
             if partner.get('country_id'):
