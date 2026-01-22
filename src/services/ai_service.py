@@ -80,9 +80,11 @@ Return a JSON object with this exact structure:
 
 EXTRACTION RULES:
 1. CONTACT DETAILS:
-   - CRITICAL: The email will always have a "From:" header with sender's email address
-   - If no signature email is found in the body, ALWAYS use the "From:" email address as customer_email
-   - Extract customer name from signature if present, otherwise from "From:" header
+   - CRITICAL EMAIL EXTRACTION PRIORITY:
+     * STEP 1: Carefully scan the ENTIRE email body and signature for ANY email address
+     * STEP 2: If you find an email in the body/signature (like example@tech.info, info@company.com, contact@example.be), USE THAT
+     * STEP 3: ONLY if absolutely NO email exists in the body/signature, then use the "From:" header email
+   - Customer name priority: signature name first, otherwise "From:" header name
    - Look for additional contact details in email signature, body, and headers
    - Extract all available fields - set to null if not found
    - Phone/Mobile: extract any phone numbers found
