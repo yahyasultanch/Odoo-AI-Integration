@@ -120,6 +120,62 @@ Response:
     "order": "invoice_date asc"
 }
 
+Query: "List all customers from Germany"
+Response:
+{
+    "query_type": "read",
+    "intent": "List customers from Germany",
+    "action": "search_read",
+    "model": "res.partner",
+    "domain": [["country_id.name", "=", "Germany"]],
+    "fields": ["name", "email", "phone", "country_id"],
+    "limit": null,
+    "order": "name asc"
+}
+
+CRITICAL: For country filtering, ALWAYS use "country_id.name" NOT "country". Example: [["country_id.name", "=", "Germany"]]
+
+Query: "Show customers from France with email"
+Response:
+{
+    "query_type": "read",
+    "intent": "Show French customers with email",
+    "action": "search_read",
+    "model": "res.partner",
+    "domain": [["country_id.name", "=", "France"], ["email", "!=", false]],
+    "fields": ["name", "email", "phone", "country_id"],
+    "limit": null,
+    "order": "name asc"
+}
+
+Query: "List all unpaid sales orders of Gemini Furnitures"
+Response:
+{
+    "query_type": "read",
+    "intent": "List unpaid orders for specific customer",
+    "action": "search_read",
+    "model": "sale.order",
+    "domain": [["partner_id.name", "ilike", "Gemini"], ["invoice_status", "=", "to invoice"]],
+    "fields": ["name", "partner_id", "amount_total", "date_order", "state"],
+    "limit": null,
+    "order": "date_order desc"
+}
+
+CRITICAL: For partner/customer filtering in sales orders, ALWAYS use "partner_id.name" NOT "partner_name". Example: [["partner_id.name", "=", "Customer Name"]]
+
+Query: "Show all sales orders for Azure Interior"
+Response:
+{
+    "query_type": "read",
+    "intent": "Show sales orders for specific customer",
+    "action": "search_read",
+    "model": "sale.order",
+    "domain": [["partner_id.name", "ilike", "Azure Interior"]],
+    "fields": ["name", "partner_id", "amount_total", "date_order", "state"],
+    "limit": null,
+    "order": "date_order desc"
+}
+
 Query: "Create sales order for John Smith with 5x Cabinet at $140"
 Response:
 {
@@ -864,9 +920,14 @@ Be precise with Odoo field names and operators. Use proper domain syntax."""
             
             # Create audit log entry
             if self.env['ir.module.module'].search([('name', '=', 'ai_audit_log'), ('state', '=', 'installed')]):
+                # Map action types to valid audit log values
+                action = analysis.get('action', 'read')
+                if action == 'search_read':
+                    action = 'search'
+                
                 audit_log_id = self.env['ai.audit.log'].log_action(
                     user_prompt=self.query_text,
-                    action_type=analysis.get('action', 'read'),
+                    action_type=action,
                     model_name=analysis.get('model'),
                     ai_intent=analysis.get('intent'),
                     record_ids=record_ids,
