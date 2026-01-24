@@ -79,11 +79,41 @@ Return a JSON object with this exact structure:
 }}
 
 EXTRACTION RULES:
-1. CONTACT DETAILS:
-   - CRITICAL EMAIL EXTRACTION PRIORITY:
-     * STEP 1: Carefully scan the ENTIRE email body and signature for ANY email address
-     * STEP 2: If you find an email in the body/signature (like example@tech.info, info@company.com, contact@example.be), USE THAT
-     * STEP 3: ONLY if absolutely NO email exists in the body/signature, then use the "From:" header email
+1. CONTACT DETAILS - EMAIL EXTRACTION (MOST IMPORTANT):
+   
+   ⚠️ CRITICAL: DO NOT USE THE "From:" HEADER EMAIL IF THERE IS AN EMAIL IN THE BODY/SIGNATURE ⚠️
+   
+   EMAIL EXTRACTION PRIORITY (FOLLOW THIS EXACTLY):
+   a) FIRST PRIORITY: Look at the BOTTOM of the email for signature
+      - Check for email addresses like: info@company.com, contact@example.com, name@domain.com
+      - Look for lines with @ symbol in the signature area
+      - Common patterns: "email@company.com" or "contact: email@company.com" or just "email@company.com" on its own line
+   
+   b) SECOND PRIORITY: Scan the entire email BODY for any email address
+      - Could be mentioned anywhere in the text
+      - Look for any text containing @ symbol
+   
+   c) LAST RESORT ONLY: Use "From:" header email ONLY if steps a) and b) found nothing
+   
+   EXAMPLES OF CORRECT EMAIL EXTRACTION:
+   
+   Example 1:
+   From: john@personal.com
+   Body: "Best regards, Deco Addict, info@agrolait.com"
+   ✅ CORRECT customer_email: "info@agrolait.com"
+   ❌ WRONG: "john@personal.com"
+   
+   Example 2:
+   From: jane@gmail.com
+   Body: "...Thanks! Tech Corp, contact@techcorp.com"
+   ✅ CORRECT customer_email: "contact@techcorp.com"
+   ❌ WRONG: "jane@gmail.com"
+   
+   Example 3:
+   From: sender@example.com
+   Body: "No email in signature"
+   ✅ CORRECT customer_email: "sender@example.com" (fallback OK since no email in body)
+   
    - Customer name priority: signature name first, otherwise "From:" header name
    - Look for additional contact details in email signature, body, and headers
    - Extract all available fields - set to null if not found

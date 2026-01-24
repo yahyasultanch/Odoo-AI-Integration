@@ -206,14 +206,6 @@ class PolicyValidator(models.AbstractModel):
                             result['warnings'].append(
                                 f"Intra-EU customer {partner.name} from {partner.country_id.name} should have VAT number"
                             )
-            
-            # Check fiscal position assignment
-            if policy.enforce_fiscal_position and partner.country_id:
-                fiscal_position = self._get_fiscal_position_for_partner(partner)
-                if not fiscal_position:
-                    result['warnings'].append(
-                        f"No fiscal position configured for {partner.country_id.name}"
-                    )
         
         return result
     

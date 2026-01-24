@@ -27,7 +27,7 @@ class OrderEmailProcessor:
     def process_email(self, email_data):
         """Process a single email and create sales order"""
         logger.info("="*60)
-        logger.info(f"📧 Processing email from: {email_data['from']}")
+        logger.info(f"Processing email from: {email_data['from']}")
         logger.info(f"   Subject: {email_data['subject']}")
         logger.info("="*60)
         
@@ -36,7 +36,7 @@ class OrderEmailProcessor:
             result = self.order_agent.process_email(email_data['full_content'])
             
             if result['success']:
-                logger.info(f"✅ SUCCESS: {result['message']}")
+                logger.info(f"SUCCESS: {result['message']}")
                 logger.info(f"   Order ID: {result['order_id']}")
                 
                 # Mark email as read since it was processed successfully
@@ -47,7 +47,7 @@ class OrderEmailProcessor:
                 
                 return True
             else:
-                logger.error(f"❌ FAILED: {result['message']}")
+                logger.error(f"FAILED: {result['message']}")
                 logger.error(f"   Errors: {result['errors']}")
                 
                 # Keep email as unread for manual review
@@ -56,12 +56,12 @@ class OrderEmailProcessor:
                 return False
                 
         except Exception as e:
-            logger.error(f"❌ Exception processing email: {str(e)}")
+            logger.error(f"Exception processing email: {str(e)}")
             return False
     
     def run_once(self):
         """Check for new emails and process them once"""
-        logger.info("\n🔍 Checking for new order emails...")
+        logger.info("\nChecking for new order emails...")
         
         if not self.email_monitor.connect():
             logger.error("Failed to connect to email server")
@@ -89,7 +89,7 @@ class OrderEmailProcessor:
         check_interval = self.email_monitor.check_interval
         
         logger.info("="*60)
-        logger.info("🚀 Order Email Processor Started")
+        logger.info("Order Email Processor Started")
         logger.info(f"   Monitoring: {self.email_monitor.email_address}")
         logger.info(f"   Check interval: {check_interval} seconds")
         logger.info("   Press Ctrl+C to stop")
@@ -103,11 +103,11 @@ class OrderEmailProcessor:
                     logger.error(f"Error in processing cycle: {str(e)}")
                 
                 # Wait before next check
-                logger.info(f"⏳ Waiting {check_interval} seconds until next check...")
+                logger.info(f"Waiting {check_interval} seconds until next check...")
                 time.sleep(check_interval)
                 
         except KeyboardInterrupt:
-            logger.info("\n⏹️  Stopping Order Email Processor...")
+            logger.info("\nStopping Order Email Processor...")
             self.running = False
         finally:
             logger.info("Order Email Processor stopped")

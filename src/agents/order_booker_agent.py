@@ -43,19 +43,19 @@ class OrderBookerAgent:
         
         try:
             # Step 1: Fetch available products from Odoo
-            print("📦 Fetching product catalog from Odoo...")
+            print("Fetching product catalog from Odoo...")
             all_products = self.odoo.search_read('product.template', 
                                                  [['sale_ok', '=', True]], 
                                                  ['name'], 
                                                  limit=200)
             product_names = [p['name'] for p in all_products]
-            print(f"✅ Loaded {len(product_names)} products for AI matching")
+            print(f"Loaded {len(product_names)} products for AI matching")
             
             # Step 2: Extract order details using AI with product list
-            print("\n🤖 Extracting order details from email...")
+            print("\nExtracting order details from email...")
             extracted_data = self.ai.extract_order_from_email(email_content, product_list=product_names)
             result["extracted_data"] = extracted_data
-            print(f"✅ Extracted: {extracted_data}")
+            print(f"Extracted: {extracted_data}")
             
             # Step 3: Validate extracted data
             if not extracted_data.get("products") or len(extracted_data["products"]) == 0:
@@ -66,7 +66,7 @@ class OrderBookerAgent:
             # Step 4: Find or create customer in Odoo
             # Always use email as primary identifier (from "From" header or signature)
             customer_email = extracted_data.get('customer_email')
-            print(f"\n🔍 Looking up customer: {customer_email}")
+            print(f"\nLooking up customer: {customer_email}")
             
             partner = None
             if customer_email:
@@ -74,7 +74,7 @@ class OrderBookerAgent:
             
             if not partner:
                 # Create new customer with comprehensive contact details
-                print("➕ Creating new customer with full details...")
+                print("Creating new customer with full details...")
                 
                 # Build comprehensive partner values
                 partner_values = {
@@ -122,7 +122,7 @@ class OrderBookerAgent:
                 
                 if country:
                     partner_values['country_id'] = country['id']
-                    print(f"✅ Setting country: {country['name']}")
+                    print(f"Setting country: {country['name']}")
                 
                 # Handle state if provided
                 if extracted_data.get("state") and country:
@@ -136,13 +136,13 @@ class OrderBookerAgent:
                         partner_values['state_id'] = states[0]['id']
                 
                 partner_id = self.odoo.create('res.partner', partner_values)
-                print(f"✅ Created customer ID: {partner_id} with comprehensive details")
+                print(f"Created customer ID: {partner_id} with comprehensive details")
                 
                 # Get the created partner to read country
                 partner = self.odoo.read('res.partner', [partner_id], ['id', 'country_id'])[0]
             else:
                 partner_id = partner['id']
-                print(f"✅ Found existing customer ID: {partner_id}")
+                print(f"Found existing customer ID: {partner_id}")
                 # Get full partner data including country
                 partner = self.odoo.read('res.partner', [partner_id], ['id', 'country_id'])[0]
             
@@ -152,16 +152,16 @@ class OrderBookerAgent:
             if partner.get('country_id'):
                 country_id = partner['country_id'][0]
                 tax_id = self.odoo.get_tax_for_country(country_id)
-                print(f"\n💰 Tax ID for country: {tax_id}")
+                print(f"\nTax ID for country: {tax_id}")
             
             order_lines = []
             for product_data in extracted_data["products"]:
-                print(f"\n🔍 Looking up product: {product_data['name']}")
+                print(f"\nLooking up product: {product_data['name']}")
                 product = self.odoo.get_product_by_name(product_data["name"])
                 
                 if product:
-                    print(f"✅ Found product ID: {product['id']}")
-                    print(f"💰 Using Odoo list price: {product['list_price']}€")
+                    print(f"Found product ID: {product['id']}")
+                    print(f"Using Odoo list price: {product['list_price']}€")
                     
                     # Always use Odoo's configured pricing
                     line_values = {
@@ -177,14 +177,14 @@ class OrderBookerAgent:
                     order_lines.append((0, 0, line_values))
                 else:
                     result["errors"].append(f"Product not found: {product_data['name']}")
-                    print(f"⚠️ Product not found: {product_data['name']}")
+                    print(f"Product not found: {product_data['name']}")
             
             if not order_lines:
                 result["message"] = "Failed: No valid products found in Odoo"
                 return result
             
             # Step 5: Validate against policies & guardrails
-            print(f"\n🛡️  Validating against policies...")
+            print(f"\nValidating against policies...")
             order_total = self.policy_validator.calculate_order_total(order_lines)
             
             order_data_for_validation = {
@@ -209,7 +209,7 @@ class OrderBookerAgent:
                 print(f"⚠️  This order requires approval")
             
             # Step 6: Create draft sales order
-            print(f"\n📝 Creating draft sales order...")
+            print(f"\nCreating draft sales order...")
             order_values = {
                 'partner_id': partner_id,
                 'order_line': order_lines,
@@ -245,7 +245,7 @@ class OrderBookerAgent:
             result["success"] = True
             result["order_id"] = order_id
             result["message"] = f"Successfully created draft sales order #{order_id}"
-            print(f"\n✅ {result['message']}")
+            print(f"\n{result['message']}")
             
             return result
             
@@ -264,7 +264,7 @@ class OrderBookerAgent:
             
             result["errors"].append(str(e))
             result["message"] = f"Error: {str(e)}"
-            print(f"\n❌ Error: {str(e)}")
+            print(f"\nError: {str(e)}")
             return result
     
     def _log_audit(self, email_content, extracted_data, order_id, execution_time, status, order_total=0, error_message=None):
@@ -304,11 +304,11 @@ class OrderBookerAgent:
             
             # Create audit log entry
             self.odoo.create('ai.audit.log', audit_data)
-            print(f"📋 Audit log created")
+            print(f"Audit log created")
             
         except Exception as e:
             # Don't fail the main operation if audit logging fails
-            print(f"⚠️  Warning: Failed to create audit log: {e}")
+            print(f"Warning: Failed to create audit log: {e}")
 
 
 # Test function

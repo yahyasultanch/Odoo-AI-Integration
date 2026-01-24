@@ -176,6 +176,21 @@ Response:
     "order": "date_order desc"
 }
 
+Query: "Show all quotations for Antwerp Logistics"
+Response:
+{
+    "query_type": "read",
+    "intent": "Show quotations for company",
+    "action": "search_read",
+    "model": "sale.order",
+    "domain": [["partner_id.name", "ilike", "Antwerp"], ["state", "in", ["draft", "sent"]]],
+    "fields": ["name", "partner_id", "amount_total", "date_order", "state"],
+    "limit": null,
+    "order": "date_order desc"
+}
+
+CRITICAL: For partner/customer name filtering, ALWAYS use "ilike" operator for partial matching. This allows "Antwerp Logistics" to match "Antwerp Logistics BVBA" or "Antwerp Logistics Inc".
+
 Query: "Create sales order for John Smith with 5x Cabinet at $140"
 Response:
 {
